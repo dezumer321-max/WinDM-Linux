@@ -1,0 +1,71 @@
+name: Build check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build-linux:
+    name: Linux (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            rpm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windm/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Frontend
+        working-directory: windm
+        run: npm ci && npm run build
+      - name: Browser helper (tauri.linux.conf.json bundles target/release/windm-nmhost)
+        run: cargo build --release -p windm-nmhost
+      - name: Engine tests
+        run: cargo test -p windm-core
+      - name: App tests
+        run: cargo test -p windm --bin windm
+
+  build-windows:
+    name: Windows (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windm/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Frontend
+        working-directory: windm
+        run: npm ci && npm run build
+      - name: Browser helper (the app bundles it)
+        shell: pwsh
+        run: |
+          cargo build --release -p windm-nmhost
+          New-Item -ItemType Directory -Force target\x86_64-pc-windows-gnu\release | Out-Null
+          Copy-Item target\release\windm-nmhost.exe target\x86_64-pc-windows-gnu\release\
+      - name: Engine tests
+        run: cargo test -p windm-core
+      - name: App tests
+        run: cargo test -p windm --bin windm
