@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hsn00007/WinDM/releases/latest/download/WinDM-Setup.exe"><img src="docs/images/btn-download-windows.png" height="48" alt="Download for Windows"></a>
+  <strong>Free and open source</strong> · Linux (<code>.deb</code>, <code>.rpm</code>, <code>.AppImage</code>) &amp; Windows 11 ·
+  <a href="https://github.com/dezumer321-max/WinDM-Linux/releases/latest"><strong>Linux Releases</strong></a> ·
+  <a href="#install">Install guide</a>
 </p>
-
-<p align="center">Free and open source · For Linux (.AppImage, .deb, .rpm) and Windows 11 · <a href="#download">All versions</a></p>
 
 <br>
 
@@ -22,19 +22,23 @@
 
 ### Linux
 
-**One-command guided installer (recommended):** detects your distro, architecture, display server, and package manager, shows which packages are required or recommended, asks before installing them, verifies SHA-256 checksums, and installs the right package (`.deb`, `.rpm`, or `.AppImage`):
+**Option 1 — One-command guided installer (recommended):** detects your distro (`apt`/`dnf`/`pacman`/`zypper`), CPU architecture (`x86_64`/`aarch64`), and display session (`X11`/`Wayland`), shows which components are **required** or **recommended**, asks `[Y/n]` before installing them, verifies `SHA256SUMS.txt`, and installs the right package (`.deb`, `.rpm`, or `.AppImage` + desktop entry):
 
 ```bash
 curl -fsSL https://github.com/dezumer321-max/WinDM-Linux/releases/latest/download/install-linux.sh -o /tmp/install-windm.sh && bash /tmp/install-windm.sh
 ```
 
-Or install a release package directly (plus `SHA256SUMS.txt`):
+*(Preview without making any changes: `bash /tmp/install-windm.sh --check` or `--dry-run`.)*
+
+**Option 2 — Install a package from [Releases](https://github.com/dezumer321-max/WinDM-Linux/releases/latest) directly:**
 
 - **`.deb`** (Ubuntu, Debian, Mint, Pop!\_OS): `sudo apt install ./WinDM_*.deb`
 - **`.rpm`** (Fedora, RHEL, openSUSE): `sudo dnf install ./WinDM_*.rpm`
 - **`.AppImage`** (portable, any distro): `chmod +x WinDM_*.AppImage && ./WinDM_*.AppImage`
 
-On first launch, WinDM's built-in **Linux Setup Assistant** checks your system and automatically downloads/updates `yt-dlp`, `Deno`, and `FFmpeg` into `~/.local/share/WinDM/tools/` (no root required) — and can install optional system packages (like tray/clipboard helpers) with a single permission prompt.
+Each release also includes `SHA256SUMS.txt` and `install-linux.sh`.
+
+**Built-in Setup Assistant:** On first launch (for `.deb`, `.rpm`, `.AppImage`, or source builds), WinDM checks your system and automatically downloads, SHA-256-verifies, and updates `yt-dlp`, `Deno`, and `FFmpeg`/`ffprobe` into `~/.local/share/WinDM/tools/` (no root needed, and unaffected by older distro packages). Optional system helpers (tray library, `xclip`/`wl-clipboard`, Chromium browser) can be installed with a single permission prompt. Re-open it anytime in **Settings › Video tools › System setup**.
 
 ### Windows
 
@@ -65,16 +69,28 @@ Your downloaded files stay where they are.
 
 ## Download
 
-The newest version is at the top. WinDM 1.9.30 and newer update themselves.
+### Linux releases (`dezumer321-max/WinDM-Linux`)
+
+Download the latest Linux packages from [GitHub Releases](https://github.com/dezumer321-max/WinDM-Linux/releases/latest):
+
+| File | Distro / Use |
+|---|---|
+| `install-linux.sh` | Guided interactive installer (checks distro + required/recommended deps) |
+| `WinDM_*.deb` | Ubuntu, Debian, Linux Mint, Pop!\_OS (`depends`: `tar`, `xz-utils`; `recommends`: tray, `xclip`, `wl-clipboard`) |
+| `WinDM_*.rpm` | Fedora, RHEL, openSUSE (`depends`: `tar`, `xz`; `recommends`: tray, `xclip`, `wl-clipboard`) |
+| `WinDM_*.AppImage` | Portable executable for any Linux distro |
+| `SHA256SUMS.txt` | SHA-256 checksums for verifying downloads |
+
+### Upstream Windows releases (`hsn00007/WinDM`)
 
 | Version | What's new | Released | |
 |---|---|---|---|
-| **WinDM 1.9.41** (latest) | Windows open at their final size; new windows no longer open on top of each other | 4&nbsp;Dec&nbsp;2026 | [<img src="docs/images/btn-download-latest.png" height="33" alt="Download WinDM 1.9.41">](https://github.com/hsn00007/WinDM/releases/download/v1.9.41/WinDM-Setup.exe) |
+| **WinDM 1.9.41** | Windows open at their final size; new windows no longer open on top of each other | 4&nbsp;Dec&nbsp;2026 | [<img src="docs/images/btn-download-latest.png" height="33" alt="Download WinDM 1.9.41">](https://github.com/hsn00007/WinDM/releases/download/v1.9.41/WinDM-Setup.exe) |
 | **WinDM 1.9.40** | Download video works on many more sites | 3&nbsp;Dec&nbsp;2026 | [<img src="docs/images/btn-download.png" height="35" alt="Download WinDM 1.9.40">](https://github.com/hsn00007/WinDM/releases/download/v1.9.40/WinDM-Setup.exe) |
 | **WinDM 1.9.37** | Clear messages instead of an empty window | 1&nbsp;Dec&nbsp;2026 | [<img src="docs/images/btn-download.png" height="35" alt="Download WinDM 1.9.37">](https://github.com/hsn00007/WinDM/releases/download/v1.9.37/WinDM-Setup.exe) |
 | **WinDM 1.9.36** | Installs on any Windows PC; video tools no longer start over | 1&nbsp;Dec&nbsp;2026 | [<img src="docs/images/btn-download.png" height="35" alt="Download WinDM 1.9.36">](https://github.com/hsn00007/WinDM/releases/download/v1.9.36/WinDM-Setup.exe) |
 
-[All versions →](../../releases)
+[All Linux versions →](https://github.com/dezumer321-max/WinDM-Linux/releases)
 
 ## Privacy
 
@@ -105,6 +121,7 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 
 | Folder | What it is |
 |---|---|
+| `install-linux.sh` | Guided interactive Linux installer (distro detection, dep checks, checksum-verified install) |
 | `windm/` | The app: [Tauri 2](https://v2.tauri.app) + React + TypeScript (`src/`), Rust backend (`src-tauri/`) |
 | `windm-core/` | The download engine: segmented, resumable HTTP, speed limiter, local control port |
 | `windm-nmhost/` | Native-messaging helper between the browser add-on and the running app |

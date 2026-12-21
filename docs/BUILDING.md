@@ -27,18 +27,7 @@ sudo apt-get install -y --no-install-recommends \
   rpm
 ```
 
-For video and music downloads, install `yt-dlp` and `ffmpeg` (and optionally `deno` for YouTube):
-
-```bash
-# Ubuntu / Debian
-sudo apt install yt-dlp ffmpeg
-
-# Fedora
-sudo dnf install yt-dlp ffmpeg
-
-# Arch Linux
-sudo pacman -S yt-dlp ffmpeg
-```
+You do **not** need to install `yt-dlp`, `Deno`, or `FFmpeg` manually: WinDM automatically downloads, SHA-256-verifies, and updates them in `~/.local/share/WinDM/tools/` on first use. (Note: Ubuntu 24.04 / Linux Mint 22+ require `libayatana-appindicator3-dev` above — the older `libappindicator3-dev` conflicts with `libayatana-appindicator3-1`.)
 
 ### Build the browser helper
 
