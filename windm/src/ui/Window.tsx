@@ -13,15 +13,15 @@ export const FOOTER_BAND = { display: "flex", alignItems: "center", gap: "8px", 
 const useStyles = makeStyles({
   body: { display: "flex", flexDirection: "column", gap: "12px", padding: "10px 16px 14px" },
   formRow: { display: "flex", alignItems: "center", gap: "8px", minHeight: "28px" },
-  formLabel: { width: "84px", flexShrink: 0, fontSize: "13px", lineHeight: "18px", color: c.text3 },
+  formLabel: { width: "84px", flexShrink: 0, fontSize: "13px", lineHeight: "18px", color: c.text3, whiteSpace: "nowrap" },
   card: { display: "flex", flexDirection: "column", padding: "6px 8px 6px 12px", borderRadius: "10px", backgroundColor: c.field },
   detail: { display: "flex", alignItems: "center", gap: "8px", minHeight: "28px", fontSize: "13px", lineHeight: "18px" },
-  detailLabel: { width: "76px", flexShrink: 0, color: c.text3 },
+  detailLabel: { width: "76px", flexShrink: 0, color: c.text3, whiteSpace: "nowrap" },
   value: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: c.text },
   actions: { display: "flex", alignItems: "center", gap: "6px" },
   // The grey footer band every dialog has (Animate UI dialog footer: muted at 50 %, a line on top), across the whole
   // window under the body (Figma "Footer": 14 px top / bottom, 8 px between buttons).
-  footer: { ...FOOTER_BAND, margin: "2px -16px -14px", padding: "14px 16px" },
+  footer: { ...FOOTER_BAND, margin: "2px -16px -14px", padding: "14px 16px", flexWrap: "nowrap", "& button, & a": { whiteSpace: "nowrap", flexShrink: 0 } },
   quiet: { color: c.text2 },
   // Figma "Message · info / warning" (pop-ups frame, 100:20903 / 100:20849): padding 8 8 8 12, gap 10, corners 8,
   // a 14 % tint of the accent (info) or the caution color (warning), icon 16, text Small 12/16.
@@ -52,7 +52,7 @@ export function RowError({ children }: { children: ReactNode }) {
 
 export const WindowBody = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div {...p} className={mergeClasses(useStyles().body, className)} />;
 export const Actions = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div {...p} className={mergeClasses(useStyles().actions, className)} />;
-export const WindowFooter = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div {...p} className={mergeClasses(useStyles().footer, className)} />;
+export const WindowFooter = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => <div {...p} data-windm-footer="" className={mergeClasses(useStyles().footer, className)} />;
 export const DetailsCard = ({ children }: { children: ReactNode }) => <div className={useStyles().card}>{children}</div>;
 /** Cancel / Close: a subtle button with secondary text (Figma white 77 %). */
 export const useQuiet = () => useStyles().quiet;

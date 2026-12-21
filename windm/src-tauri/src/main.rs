@@ -58,7 +58,7 @@ pub fn open_small_window(app: &AppHandle, kind: &str, id: &str, title: &str, wid
     let builder = tauri::WebviewWindowBuilder::new(app, &label, url)
         .title(title)
         .inner_size(width, height)
-        .resizable(false)
+        .resizable(cfg!(target_os = "linux"))
         .maximizable(false)
         .theme(theme)
         .center()
@@ -113,6 +113,11 @@ async fn window_ready(window: tauri::WebviewWindow, width: Option<f64>, height: 
         // then jumped to the middle: the page's own center() ran ~0.6 s after the window was shown).
         place(&window);
         let _ = window.show();
+        // GTK/X11 may ignore pre-map inner_size updates; apply the final hugged size once shown too.
+        #[cfg(target_os = "linux")]
+        if let (Some(w), Some(h)) = (width, height) {
+            let _ = window.set_size(tauri::LogicalSize::new(w, h));
+        }
         bring_to_front(window);
     }
 }
@@ -233,7 +238,7 @@ async fn open_add_window(app: AppHandle, engine: State<'_, Shared>, url: String)
 #[tauri::command]
 async fn open_download_window(app: AppHandle, engine: State<'_, Shared>, id: String) -> Result<(), String> {
     let name = engine.task(&id).map(|t| t.file_name).unwrap_or_default();
-    open_small_window(&app, "dl", &id, &format!("{name} · WinDM"), 460.0, 440.0);
+    open_small_window(&app, "dl", &id, &format!("{name} · WinDM"), 540.0, 320.0);
     Ok(())
 }
 

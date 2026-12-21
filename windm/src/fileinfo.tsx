@@ -60,7 +60,7 @@ const useStyles = makeStyles({
   grow: { flex: 1, minWidth: 0 },
   // quality picker
   quality: { display: "flex", flexDirection: "column", gap: "8px", alignItems: "flex-start" },
-  list: { alignSelf: "stretch", display: "flex", flexDirection: "column", gap: "2px", padding: "4px", borderRadius: "8px", backgroundColor: c.infoPanel },
+  list: { alignSelf: "stretch", display: "flex", flexDirection: "column", gap: "2px", padding: "4px", borderRadius: "8px", backgroundColor: c.infoPanel, maxHeight: "320px", overflowY: "auto" },
   row: { display: "flex", alignSelf: "stretch", width: "100%", boxSizing: "border-box", alignItems: "center", gap: "10px", padding: "6px 10px", borderRadius: "6px", ":hover": { backgroundColor: c.hover } },
   rowOn: { backgroundColor: c.hover },
   radioIndicator: { margin: 0 },
@@ -279,17 +279,23 @@ export function VideoConfirmDialog({ pending, settings, onDone, queues, tools, t
     onDone(null);
   };
 
+  const [thumbFailed, setThumbFailed] = useState(false);
   // A link pasted in WinDM comes without them: the lookup fills them in (FEEDBACK #32).
   const title = pending.title ?? (info?.title || null);
   const thumbnail = pending.thumbnail ?? info?.thumbnail ?? null;
   const site = pending.site ?? info?.site ?? null;
+  useEffect(() => setThumbFailed(false), [thumbnail]);
   const audio = chosen.startsWith("audio");
   if (exists.view) return exists.view;
   const headLine = noVideo ? "No video" : current ? [current.label, current.note?.split(" · ")[0], size(current)].filter(Boolean).join(" · ") : [pending.label ?? (audio ? `Audio only · ${musicFormat}` : "Best quality · MP4"), pending.size ? formatBytes(pending.size) : null].filter(Boolean).join(" · ");
   return (
     <WindowBody role="dialog" aria-label="Download video">
       <div className={s.head}>
-        {thumbnail ? <img className={s.thumb} src={thumbnail} alt="" /> : <NameIcon name={audio ? "a.mp3" : "a.mp4"} category={audio ? "music" : "video"} size={32} />}
+        {thumbnail && !thumbFailed ? (
+          <img className={s.thumb} src={thumbnail} alt="" referrerPolicy="no-referrer" onError={() => setThumbFailed(true)} />
+        ) : (
+          <NameIcon name={audio ? "a.mp3" : "a.mp4"} category={audio ? "music" : "video"} size={32} />
+        )}
         <div className={s.headText}>
           <span className={s.name} title={title ?? pending.url}>
             {title ?? (info ? pending.url : "Reading the video…")}

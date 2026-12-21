@@ -4,7 +4,8 @@
 //! - FFmpeg (build recommended by yt-dlp): https://github.com/yt-dlp/FFmpeg-Builds/releases
 //! - Deno, the JavaScript runtime yt-dlp needs for YouTube (yt-dlp's EJS guide:
 //!   https://github.com/yt-dlp/yt-dlp/wiki/EJS): https://github.com/denoland/deno/releases
-//! On Windows they live in %LOCALAPPDATA%\WinDM\tools. On other systems
+//! On Windows they live in %LOCALAPPDATA%\WinDM\tools; on Linux they live in
+//! ~/.local/share/WinDM/tools (`dirs::data_local_dir()`). On other systems
 //! (used for development only) they're taken from PATH.
 //! Each download is checked against the SHA-256 its project publishes, extracted through a `.part` file and
 //! test-started before WinDM uses it (launch review M3).
@@ -48,8 +49,43 @@ pub struct ToolsStatus {
     pub folder: String,
 }
 
+/// File name of `tool`'s binary on the current platform.
+pub fn bin_name(tool: Tool) -> &'static str {
+    match (cfg!(windows), tool) {
+        (true, Tool::YtDlp) => "yt-dlp.exe",
+        (true, Tool::Ffmpeg) => "ffmpeg.exe",
+        (true, Tool::Deno) => "deno.exe",
+        (false, Tool::YtDlp) => "yt-dlp",
+        (false, Tool::Ffmpeg) => "ffmpeg",
+        (false, Tool::Deno) => "deno",
+    }
+}
+
+/// Companion probe binary name inside the FFmpeg archive.
+pub fn ffprobe_name() -> &'static str {
+    if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" }
+}
+
+/// Whether WinDM downloads and manages the tool binaries on this OS (Windows and Linux).
+pub fn managed_platform() -> bool {
+    cfg!(any(windows, target_os = "linux"))
+}
+
 pub fn dir() -> PathBuf {
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("WinDM").join("tools")
+}
+
+fn make_executable(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(path).map_err(|e| e.to_string())?.permissions();
+        perms.set_mode(perms.mode() | 0o755);
+        std::fs::set_permissions(path, perms).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -82,19 +118,10 @@ fn in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Helpful Linux install instructions when a tool isn't found on PATH.
-pub fn linux_install_hint(tool: Tool) -> String {
-    match tool {
-        Tool::YtDlp => "yt-dlp isn't installed. Install it with:\n• pipx: pipx install yt-dlp\n• Debian/Ubuntu: sudo apt install yt-dlp\n• Fedora: sudo dnf install yt-dlp\n• Arch: sudo pacman -S yt-dlp".into(),
-        Tool::Ffmpeg => "FFmpeg isn't installed. Install it with:\n• Debian/Ubuntu: sudo apt install ffmpeg\n• Fedora: sudo dnf install ffmpeg\n• Arch: sudo pacman -S ffmpeg".into(),
-        Tool::Deno => "Deno isn't installed. Install it with:\n• Official script: curl -fsSL https://deno.land/install.sh | sh\n• Arch: sudo pacman -S deno\n• Or put the `deno` binary on your PATH (or ~/.deno/bin).".into(),
-    }
-}
-
 pub fn exe(tool: Tool) -> Option<PathBuf> {
-    if cfg!(windows) {
-        let p = dir().join(format!("{}.exe", tool.name()));
-        p.is_file().then_some(p)
+    if managed_platform() {
+        let p = dir().join(bin_name(tool));
+        is_executable(&p).then_some(p)
     } else {
         in_path(tool.name())
     }
@@ -189,6 +216,7 @@ async fn fetch(url: &str, dest: &Path, sha256: &str, opts: &windm_core::Download
         let _ = std::fs::remove_file(&got);
         return Err(format!("The download of {} was damaged (its checksum didn't match). Try again", dest.file_name().unwrap_or_default().to_string_lossy()));
     }
+    make_executable(&got)?;
     std::fs::rename(&got, dest).map_err(|e| e.to_string())
 }
 
@@ -204,6 +232,7 @@ fn extract(src: &mut impl std::io::Read, dest: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e.to_string());
     }
+    make_executable(&tmp)?;
     std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
 }
 
@@ -223,25 +252,74 @@ async fn check_runs(tool: Tool) -> Result<(), String> {
     }
     let _ = std::fs::remove_file(&path);
     if tool == Tool::Ffmpeg {
-        let _ = std::fs::remove_file(dir().join("ffprobe.exe"));
+        let _ = std::fs::remove_file(dir().join(ffprobe_name()));
     }
     Err(format!("The downloaded {} doesn't start. Try again", tool.name()))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_assets(tool: Tool) -> Result<(&'static str, &'static str), String> {
+    match (tool, std::env::consts::ARCH) {
+        (Tool::YtDlp, "x86_64") => Ok(("https://github.com/yt-dlp/yt-dlp/releases/latest/download", "yt-dlp_linux")),
+        (Tool::YtDlp, "aarch64") => Ok(("https://github.com/yt-dlp/yt-dlp/releases/latest/download", "yt-dlp_linux_aarch64")),
+        (Tool::Ffmpeg, "x86_64") => Ok(("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest", "ffmpeg-master-latest-linux64-gpl.tar.xz")),
+        (Tool::Ffmpeg, "aarch64") => Ok(("https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest", "ffmpeg-master-latest-linuxarm64-gpl.tar.xz")),
+        (Tool::Deno, "x86_64") => Ok(("https://github.com/denoland/deno/releases/latest/download", "deno-x86_64-unknown-linux-gnu.zip")),
+        (Tool::Deno, "aarch64") => Ok(("https://github.com/denoland/deno/releases/latest/download", "deno-aarch64-unknown-linux-gnu.zip")),
+        (_, arch) => Err(format!("Automatic {} download isn't supported on Linux {arch} yet", tool.label())),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn extract_ffmpeg_tar_xz(archive: &Path, dir: &Path) -> Result<(), String> {
+    let tmp = dir.join(".ffmpeg-extract");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let status = std::process::Command::new("tar")
+        .arg("-xJf")
+        .arg(archive)
+        .arg("-C")
+        .arg(&tmp)
+        .status()
+        .map_err(|e| format!("Couldn't run tar to unpack FFmpeg ({e}). Install tar and xz-utils."))?;
+    let result = if !status.success() {
+        Err("Couldn't unpack the FFmpeg archive (is xz installed?)".into())
+    } else {
+        (|| -> Result<(), String> {
+            let root = std::fs::read_dir(&tmp)
+                .map_err(|e| e.to_string())?
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .find(|p| p.join("bin").is_dir())
+                .ok_or_else(|| "FFmpeg bin folder not found in the downloaded archive".to_string())?;
+            for name in ["ffmpeg", "ffprobe"] {
+                let src_path = root.join("bin").join(name);
+                if !src_path.is_file() {
+                    return Err(format!("{name} not found in the FFmpeg download"));
+                }
+                let mut src = std::fs::File::open(&src_path).map_err(|e| e.to_string())?;
+                extract(&mut src, &dir.join(name))?;
+            }
+            Ok(())
+        })()
+    };
+    let _ = std::fs::remove_dir_all(&tmp);
+    result
 }
 
 /// Download one tool into the tools folder with `opts` (the engine's connections per file / per server, like file
 /// downloads). `on_progress(done, total)`.
 pub async fn install(tool: Tool, opts: &windm_core::DownloadOptions, on_progress: &(dyn Fn(u64, Option<u64>) + Sync)) -> Result<(), String> {
-    if !cfg!(windows) {
+    if !managed_platform() {
         return if exe(tool).is_some() {
             Ok(())
-        } else if cfg!(target_os = "linux") {
-            Err(linux_install_hint(tool))
         } else {
             Err(format!("Install {} and put it on PATH", tool.name()))
         };
     }
     let dir = dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
     match tool {
         Tool::YtDlp => {
             let base = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
@@ -278,6 +356,36 @@ pub async fn install(tool: Tool, opts: &windm_core::DownloadOptions, on_progress
                 let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
                 let mut src = zip.by_name("deno.exe").map_err(|_| "deno.exe not found in the Deno download".to_string())?;
                 extract(&mut src, &dir.join("deno.exe"))
+            })();
+            let _ = std::fs::remove_file(&zip_path);
+            result?;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    match tool {
+        Tool::YtDlp => {
+            let (base, asset) = linux_assets(tool)?;
+            let sum = published_sha256(&format!("{base}/SHA2-256SUMS"), asset).await?;
+            fetch(&format!("{base}/{asset}"), &dir.join("yt-dlp"), &sum, opts, on_progress).await?;
+        }
+        Tool::Ffmpeg => {
+            let (base, asset) = linux_assets(tool)?;
+            let sum = published_sha256(&format!("{base}/checksums.sha256"), asset).await?;
+            let archive_path = dir.join("ffmpeg.tar.xz");
+            fetch(&format!("{base}/{asset}"), &archive_path, &sum, opts, on_progress).await?;
+            let result = extract_ffmpeg_tar_xz(&archive_path, &dir);
+            let _ = std::fs::remove_file(&archive_path);
+            result?;
+        }
+        Tool::Deno => {
+            let (base, asset) = linux_assets(tool)?;
+            let sum = published_sha256(&format!("{base}/{asset}.sha256sum"), asset).await?;
+            let zip_path = dir.join("deno.zip");
+            fetch(&format!("{base}/{asset}"), &zip_path, &sum, opts, on_progress).await?;
+            let result = (|| -> Result<(), String> {
+                let mut zip = zip::ZipArchive::new(std::fs::File::open(&zip_path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                let mut src = zip.by_name("deno").map_err(|_| "deno not found in the Deno download".to_string())?;
+                extract(&mut src, &dir.join("deno"))
             })();
             let _ = std::fs::remove_file(&zip_path);
             result?;
@@ -372,5 +480,21 @@ mod tests {
         assert_eq!(short_version(Tool::Ffmpeg, "ffmpeg version N-121583-g4348bde2d2-20251031 Copyright (c) 2000-2025").as_deref(), Some("N-121583 (2025-10-31)"));
         assert_eq!(short_version(Tool::Ffmpeg, "ffmpeg version 7.1 Copyright").as_deref(), Some("7.1"));
         assert_eq!(short_version(Tool::Deno, ""), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_tools_are_managed_with_expected_assets() {
+        assert!(super::managed_platform());
+        assert_eq!(super::bin_name(Tool::YtDlp), "yt-dlp");
+        assert_eq!(super::bin_name(Tool::Ffmpeg), "ffmpeg");
+        assert_eq!(super::bin_name(Tool::Deno), "deno");
+        assert_eq!(super::ffprobe_name(), "ffprobe");
+        let (_, ytdlp) = super::linux_assets(Tool::YtDlp).unwrap();
+        let (_, ffmpeg) = super::linux_assets(Tool::Ffmpeg).unwrap();
+        let (_, deno) = super::linux_assets(Tool::Deno).unwrap();
+        assert!(ytdlp.starts_with("yt-dlp_linux"));
+        assert!(ffmpeg.ends_with(".tar.xz"));
+        assert!(deno.ends_with("-unknown-linux-gnu.zip"));
     }
 }

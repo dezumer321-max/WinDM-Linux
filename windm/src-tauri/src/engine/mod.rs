@@ -892,7 +892,7 @@ impl Engine {
                 // Missing tools are fetched in the background right after install, so the first video doesn't wait
                 // for ~260 MB (owner, 2026-12-01: "C: fetch after install"). A failed fetch is tried again next hour
                 // or by the first video; it continues where it stopped (`tools::fetch`).
-                if cfg!(windows) {
+                if crate::tools::managed_platform() {
                     let all = [crate::tools::Tool::YtDlp, crate::tools::Tool::Deno, crate::tools::Tool::Ffmpeg];
                     if let Err(e) = updater.ensure_tools(&all, None).await {
                         tracing::warn!("background video tools fetch: {e}");
@@ -900,7 +900,7 @@ impl Engine {
                 }
                 let today = chrono::Local::now().format("%Y-%m-%d").to_string();
                 let s = updater.settings();
-                if !cfg!(windows) || !s.tools_auto_update {
+                if !crate::tools::managed_platform() || !s.tools_auto_update {
                     continue;
                 }
                 // Not while a video downloads: Windows can't replace a running yt-dlp.exe / deno.exe, and a failed
@@ -1513,7 +1513,7 @@ impl Engine {
         let s = self.settings();
         // Another video still running holds yt-dlp.exe, so it can't be replaced now: the last of them to fail updates
         // (the day is only used up by an update that ran, review v1.9.19).
-        if !cfg!(windows) || !s.tools_auto_update || s.ytdlp_fix_updated == today || crate::tools::exe(crate::tools::Tool::YtDlp).is_none() || self.videos_running(Some(id)) {
+        if !crate::tools::managed_platform() || !s.tools_auto_update || s.ytdlp_fix_updated == today || crate::tools::exe(crate::tools::Tool::YtDlp).is_none() || self.videos_running(Some(id)) {
             return false;
         }
         let ok = crate::media::update_ytdlp().await.is_ok();

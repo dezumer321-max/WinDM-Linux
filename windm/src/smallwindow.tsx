@@ -40,29 +40,48 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let last = 0;
-    let lastW = width;
+    let lastH = 0;
+    let lastW = 0;
     // Windows centers the window at its first (taller) size; center it again after the first fit, so it really
     // opens in the middle of the screen (FEEDBACK #160, found testing v1.9.7 on the PC).
     let centered = !center;
+    const measureFooterW = () => {
+      let max = 0;
+      for (const node of el.querySelectorAll("[data-windm-footer]")) {
+        const f = node as HTMLElement;
+        const cs = getComputedStyle(f);
+        const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+        const gap = parseFloat(cs.columnGap || cs.gap) || 0;
+        const kids = [...f.children].filter((k) => {
+          const kc = getComputedStyle(k);
+          return kc.display !== "none" && parseFloat(kc.flexGrow) === 0;
+        });
+        const kidsW = kids.reduce((sum, k) => sum + Math.ceil(k.getBoundingClientRect().width), 0);
+        // Include space between left & right groups (one extra gap) + breathing room so buttons never touch/clip.
+        const sumW = Math.ceil(pad + kidsW + gap * (kids.length + 1) + 12);
+        max = Math.max(max, Math.ceil(f.scrollWidth) + 2, sumW);
+      }
+      return max;
+    };
     const fit = () => {
       // Open flyouts (Speed, When done) open upward over the window (owner, FEEDBACK #23: the window keeps its size);
       // only when there's no room above (details hidden) do they hang below and the window grows to show them.
       const bottoms = [...document.querySelectorAll(".fui-PopoverSurface")].map((p) => p.getBoundingClientRect().bottom + 12);
-      const h = Math.ceil(Math.max(el.getBoundingClientRect().height, ...bottoms));
+      const h = Math.ceil(Math.max(el.offsetHeight, el.scrollHeight, el.getBoundingClientRect().height, ...bottoms)) + 2;
       // A window can ask for another width (a Spotify playlist is wider than a song): data-width on its body.
-      const w = Number((el.firstElementChild as HTMLElement | null)?.dataset.width) || width;
-      if (w !== lastW) {
-        lastW = w;
-        last = 0;
-      }
+      // Also hug footer buttons on Linux (system fonts can be wider than Segoe UI Variable): never let buttons wrap or clip.
+      const baseW = Number((el.firstElementChild as HTMLElement | null)?.dataset.width) || width;
+      const w = Math.min(Math.max(baseW, measureFooterW()), Math.max(baseW, window.screen.availWidth - 40));
       // Settings › Size zooms the page: the window is that much bigger than the page's own pixels.
       const z = uiZoom();
-      if (h > 40 && Math.abs(h * z - last) > 1) {
-        last = h * z;
+      const targetW = Math.round(w * z);
+      const targetH = Math.min(Math.ceil(h * z), window.screen.availHeight * z - 80);
+      if (h > 40 && (Math.abs(targetH - lastH) > 1 || Math.abs(targetW - lastW) > 1)) {
+        lastH = targetH;
+        lastW = targetW;
         const win = getCurrentWindow();
         centered = true;
-        const size = new LogicalSize(Math.round(lastW * z), Math.min(Math.ceil(h * z), window.screen.availHeight * z - 80));
+        const size = new LogicalSize(targetW, targetH);
         lastSize.current = { width: size.width, height: size.height };
         // Each resize waits for the one before, so "shown" waits for the last size. The window is centered by the
         // backend right before it shows (`window_ready`), at its final size (owner, 2026-11-28 late: it jumped).
@@ -72,8 +91,10 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
     fitNow.current = fit;
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    const mo = new MutationObserver(() => requestAnimationFrame(fit)); // a flyout opened or closed
+    const mo = new MutationObserver(() => requestAnimationFrame(fit)); // a flyout opened, details toggled, or footer buttons changed
+    mo.observe(el, { childList: true, subtree: true });
     mo.observe(document.body, { childList: true });
+    document.fonts?.ready.then(fit).catch(() => {});
     fit();
     return () => {
       ro.disconnect();
@@ -85,7 +106,7 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
 
 // The start windows are 580 wide so "Cancel · Speed · Download later · <queue> | ▾ · Start download" fits with a long
 // queue name (owner, 2026-11-28 late; it measured 575 px, it was 540 / 560).
-const WIDTH: Record<SmallKind, number> = { add: 580, login: 480, exists: 500, limit: 480, dl: 480, confirm: 580, video: 580, playlist: 640, spotify: 580, speed: 280, prespeed: 280, when: 270, queues: 240 };
+const WIDTH: Record<SmallKind, number> = { add: 580, login: 480, exists: 500, limit: 480, dl: 540, confirm: 580, video: 580, playlist: 640, spotify: 580, speed: 280, prespeed: 280, when: 270, queues: 240 };
 
 /** How long the Download video window waits for its qualities before it shows anyway ("Finding qualities…"). The
  *  backend's own fallback (`open_small_window`) waits longer. */
@@ -245,6 +266,9 @@ export function SmallWindow({ kind, id }: { kind: SmallKind; id: string }) {
       fitNow.current();
       await sized.current;
       if (alive) api.windowReady(lastSize.current).catch(() => {});
+      // On Linux/GTK, re-measure once the window is mapped and fonts/Griffel styles have settled.
+      setTimeout(() => alive && fitNow.current(), 80);
+      setTimeout(() => alive && fitNow.current(), 250);
     })();
     return () => {
       alive = false;
@@ -275,7 +299,7 @@ export function SmallWindow({ kind, id }: { kind: SmallKind; id: string }) {
   // windows turned gray whenever a flyout took the focus). The Speed flyout: Figma's flyout fill (#55).
   const background = isFlyout(kind) ? c.frost : (resolved.custom?.winui.base ?? winui[mode].base);
   return (
-    <FluentProvider theme={theme} customStyleHooks_unstable={winuiStyleHooks} style={{ ...vars, background, minHeight: "100vh" }}>
+    <FluentProvider theme={theme} customStyleHooks_unstable={winuiStyleHooks} style={{ ...vars, background, minHeight: "100vh", maxHeight: isFlyout(kind) ? undefined : "100vh", overflowY: isFlyout(kind) ? undefined : "auto" }}>
       <div ref={box}>{body}</div>
     </FluentProvider>
   );

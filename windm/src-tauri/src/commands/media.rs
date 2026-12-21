@@ -71,8 +71,8 @@ pub async fn analyze_playlist(engine: State<'_, Shared>, url: String) -> Result<
 /// Download (or re-download, to update) the video and social tools.
 #[tauri::command]
 pub async fn install_tools(engine: State<'_, Shared>, force: bool) -> Result<tools::ToolsStatus, String> {
-    if force && cfg!(windows) {
-        for name in ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe"] {
+    if force && tools::managed_platform() {
+        for name in [tools::bin_name(tools::Tool::YtDlp), tools::bin_name(tools::Tool::Ffmpeg), tools::ffprobe_name(), tools::bin_name(tools::Tool::Deno)] {
             let _ = std::fs::remove_file(tools::dir().join(name));
         }
     }
