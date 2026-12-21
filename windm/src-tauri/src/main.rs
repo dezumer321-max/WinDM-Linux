@@ -23,6 +23,7 @@ mod icon;
 mod media;
 mod post;
 mod secure;
+mod setup;
 mod site;
 mod spotify;
 mod tools;
@@ -550,6 +551,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             errors::error_log,
+            setup::linux_setup_status, setup::linux_setup_install, setup::linux_setup_done,
             appupdate::app_update_state, appupdate::app_update_check, appupdate::app_update_download, appupdate::app_update_install,
             commands::tasks::missing_files,
             errors::log_error,

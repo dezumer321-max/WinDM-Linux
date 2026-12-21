@@ -210,7 +210,7 @@ const removeLabels: Record<Settings["removeFinished"], string> = { never: "Never
 const musicLabels: Record<Settings["musicFormat"], string> = { mp3: "MP3", m4a: "M4A", opus: "Opus" };
 const NOTIFY = ["notifyFinished", "notifyFailed", "notifyTorrent", "notifyQueue", "notifyNeedsYou"] as const;
 
-export function SettingsPopup({ state, save, refresh, onClose, initialPage }: { state: AppState; save: (s: Settings) => void; refresh: () => void; onClose: () => void; initialPage?: string }) {
+export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOpenSetup }: { state: AppState; save: (s: Settings) => void; refresh: () => void; onClose: () => void; initialPage?: string; onOpenSetup?: () => void }) {
   const st = state.settings;
   const isLinux = state.platform === "linux";
   const rows: Record<string, RowText> = isLinux
@@ -851,12 +851,15 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage }: { 
             </Button>
           </Rl>
         </Group>
-        {isLinux && (!tools.ytDlp || !tools.ffmpeg) && (
-          <span style={{ color: c.text2, fontSize: 12, lineHeight: "17px", padding: "0 4px" }}>
-            Install with your package manager (apt, dnf or pacman), e.g.{" "}
-            <code>sudo apt install yt-dlp ffmpeg</code>, <code>sudo dnf install yt-dlp ffmpeg</code>, or{" "}
-            <code>sudo pacman -S yt-dlp ffmpeg</code>.
-          </span>
+        {isLinux && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "4px 4px 0" }}>
+            <span style={{ color: c.text2, fontSize: 12, lineHeight: "17px" }}>
+              WinDM automatically downloads yt-dlp, Deno, and FFmpeg on first use. Use the setup assistant to check optional system packages.
+            </span>
+            {onOpenSetup && (
+              <Button onClick={() => onOpenSetup()}>System setup</Button>
+            )}
+          </div>
         )}
         <Sub card>Updates</Sub>
         <Group>

@@ -14,7 +14,7 @@ WinDM builds on Linux (x64) and Windows 10 / 11 (x64).
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   libwebkit2gtk-4.1-dev \
-  libappindicator3-dev \
+  libayatana-appindicator3-dev \
   librsvg2-dev \
   patchelf \
   libssl-dev \

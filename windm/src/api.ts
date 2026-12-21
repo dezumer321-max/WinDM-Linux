@@ -434,6 +434,9 @@ export const api = {
   describeLinks: (urls: string[]) => invoke<GrabbedLink[]>("describe_links", { urls }),
   installTools: (force: boolean) => invoke<ToolsStatus>("install_tools", { force }),
   checkTools: () => invoke<ToolCheck[]>("check_tools"),
+  linuxSetupStatus: () => invoke<SetupReport>("linux_setup_status"),
+  linuxSetupInstall: (ids: string[]) => invoke<SetupInstallResult>("linux_setup_install", { ids }),
+  linuxSetupDone: (done: boolean) => invoke("linux_setup_done", { done }),
   appUpdateState: () => invoke<AppUpdateState>("app_update_state"),
   appUpdateCheck: () => invoke("app_update_check"),
   appUpdateDownload: () => invoke("app_update_download"),
@@ -877,6 +880,38 @@ export interface FolderGrab {
   count: number;
   size: number;
   at: number;
+}
+
+export interface SetupItem {
+  id: string;
+  name: string;
+  description: string;
+  level: "required" | "recommended";
+  kind: "managed" | "system" | "manual";
+  installed: boolean;
+  canAutoInstall: boolean;
+  package: string | null;
+  command: string | null;
+}
+
+export interface SetupReport {
+  isLinux: boolean;
+  distro: string;
+  distroId: string;
+  family: string;
+  arch: string;
+  session: string;
+  packageManager: string | null;
+  hasPkexec: boolean;
+  completed: boolean;
+  installCommand: string | null;
+  items: SetupItem[];
+}
+
+export interface SetupInstallResult {
+  report: SetupReport;
+  installedIds: string[];
+  errors: string[];
 }
 
 /** Automatic app updates (`appupdate.rs`), also sent as the "app-update" event. */

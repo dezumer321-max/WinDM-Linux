@@ -1,6 +1,7 @@
 //! The proxy's user name and password in Windows' own password store (Credential Manager), owner's choice
 //! (Round H, 2026-11-30): never in settings.json. One generic credential, "WinDM proxy", for this Windows user.
 
+#[cfg(windows)]
 const TARGET: &str = "WinDM proxy";
 
 #[cfg(windows)]

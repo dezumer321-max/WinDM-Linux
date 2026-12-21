@@ -21,9 +21,10 @@ import {
 } from "@fluentui/react-components";
 import { ask, notify, Toaster } from "./ui/Toast";
 import { ThemeButton } from "./ui/ThemeButton";
-import { api, AppState, formatBytes, hostOf, listenMainTasks, isPlaylist, isSpotify, isUrl, isWrappedLink, LinkRoute, normalizeUrl, routeLink, sureRoute, Queue, SavedGif, SavedSite, Settings, Task, type AppUpdateState } from "./api";
+import { api, AppState, formatBytes, hostOf, listenMainTasks, isPlaylist, isSpotify, isUrl, isWrappedLink, LinkRoute, normalizeUrl, routeLink, sureRoute, Queue, SavedGif, SavedSite, Settings, SetupReport, Task, type AppUpdateState } from "./api";
 import { accentVars, applyRootTheme, applyText, buildTheme, captionCloseHover, Mode as ThemeMode, resolveTheme, themeVars, winui } from "./theme";
 import { SettingsPopup as SettingsPopupInner } from "./settings";
+import { SetupDialog } from "./setupdialog";
 // Settings shows no download progress: it renders again only when its own props change (launch review M6).
 const SettingsPopup = memo(SettingsPopupInner);
 import { I } from "./icons";
@@ -204,6 +205,19 @@ export function App() {
   const mode: Mode = nav.section === "torrents" ? "torrents" : "downloader";
   // Settings and Scheduler are pop-ups over the page now (owner, v1.5).
   const [popup, setPopup] = useState<Popup>(null);
+  const [setupReport, setSetupReport] = useState<SetupReport | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  useEffect(() => {
+    api
+      .linuxSetupStatus()
+      .then((r) => {
+        if (r.isLinux && !r.completed && r.items.some((i) => !i.installed)) {
+          setSetupReport(r);
+          setSetupOpen(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [settingsPage, setSettingsPage] = useState<string | undefined>(undefined);
   const setPage = useCallback(
     (p: Page) => {
@@ -945,7 +959,7 @@ export function App() {
             onKeyDown={(e) => e.key === "Escape" && setPopup(null)}
           >
             {popup === "settings" ? (
-              <SettingsPopup state={settingsState ?? state} refresh={refresh} initialPage={settingsPage} onClose={closeSettings} save={saveSettings} />
+              <SettingsPopup state={settingsState ?? state} refresh={refresh} initialPage={settingsPage} onClose={closeSettings} save={saveSettings} onOpenSetup={() => { setSetupReport(null); setSetupOpen(true); }} />
             ) : (
               <SchedulerPopup state={state} refresh={refresh} initialQueue={schedulerQueue} onClose={() => {
                 setPopup(null);
@@ -954,6 +968,7 @@ export function App() {
             )}
           </div>
         )}
+        <SetupDialog open={setupOpen} initialReport={setupReport} onClose={() => setSetupOpen(false)} onUpdated={refresh} />
       </div>
       </MotionConfig>
     </FluentProvider>

@@ -22,13 +22,19 @@
 
 ### Linux
 
-Releases publish three Linux package formats (plus `SHA256SUMS.txt`):
+**One-command guided installer (recommended):** detects your distro, architecture, display server, and package manager, shows which packages are required or recommended, asks before installing them, verifies SHA-256 checksums, and installs the right package (`.deb`, `.rpm`, or `.AppImage`):
+
+```bash
+curl -fsSL https://github.com/dezumer321-max/WinDM-Linux/releases/latest/download/install-linux.sh -o /tmp/install-windm.sh && bash /tmp/install-windm.sh
+```
+
+Or install a release package directly (plus `SHA256SUMS.txt`):
 
 - **`.deb`** (Ubuntu, Debian, Mint, Pop!\_OS): `sudo apt install ./WinDM_*.deb`
 - **`.rpm`** (Fedora, RHEL, openSUSE): `sudo dnf install ./WinDM_*.rpm`
 - **`.AppImage`** (portable, any distro): `chmod +x WinDM_*.AppImage && ./WinDM_*.AppImage`
 
-For video and music downloads, install `yt-dlp` and `ffmpeg` via your package manager (`apt`, `dnf`, or `pacman`).
+On first launch, WinDM's built-in **Linux Setup Assistant** checks your system and automatically downloads/updates `yt-dlp`, `Deno`, and `FFmpeg` into `~/.local/share/WinDM/tools/` (no root required) — and can install optional system packages (like tray/clipboard helpers) with a single permission prompt.
 
 ### Windows
 
