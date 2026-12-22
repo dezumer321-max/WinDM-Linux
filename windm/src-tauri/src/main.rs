@@ -115,10 +115,15 @@ async fn window_ready(window: tauri::WebviewWindow, width: Option<f64>, height: 
         // then jumped to the middle: the page's own center() ran ~0.6 s after the window was shown).
         place(&window);
         let _ = window.show();
-        // GTK/X11 may ignore pre-map inner_size updates; apply the final hugged size once shown too.
+        // GTK/X11 may ignore pre-map inner_size updates; apply the final hugged size and re-center once mapped.
         #[cfg(target_os = "linux")]
         if let (Some(w), Some(h)) = (width, height) {
-            let _ = window.set_size(tauri::LogicalSize::new(w, h));
+            let win = window.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                let _ = win.set_size(tauri::LogicalSize::new(w, h));
+                place(&win);
+            });
         }
         bring_to_front(window);
     }
@@ -191,7 +196,7 @@ async fn open_spotify_window(app: AppHandle, engine: State<'_, Shared>, url: Str
     let id = uuid::Uuid::new_v4().to_string();
     let folder = engine.sorted_dir("Music", &url);
     engine.window_payloads.locked().insert(id.clone(), serde_json::json!({ "id": id, "url": url, "folder": folder }));
-    open_small_window(&app, "spotify", &id, "Download audio · WinDM", 580.0, 480.0);
+    open_small_window(&app, "spotify", &id, "Download audio · WinDM", 620.0, 500.0);
     Ok(())
 }
 
@@ -216,7 +221,7 @@ async fn open_video_window(app: AppHandle, engine: State<'_, Shared>, url: Strin
     let id = uuid::Uuid::new_v4().to_string();
     let folder = engine.sorted_dir("Video", &url);
     engine.window_payloads.locked().insert(id.clone(), serde_json::json!({ "id": id, "url": url, "quality": "best", "title": null, "thumbnail": null, "site": null, "label": null, "size": null, "folder": folder }));
-    open_small_window(&app, "video", &id, "Download video · WinDM", 580.0, 360.0);
+    open_small_window(&app, "video", &id, "Download video · WinDM", 620.0, 460.0);
     Ok(())
 }
 
@@ -229,18 +234,18 @@ async fn open_add_window(app: AppHandle, engine: State<'_, Shared>, url: String)
     // A pasted link still opens a window of its own, like the browser's downloads.
     let id = if url.is_empty() { "plus".to_string() } else { uuid::Uuid::new_v4().to_string() };
     if url.is_empty() && app.get_webview_window("add-plus").is_some() {
-        open_small_window(&app, "add", &id, "Add download · WinDM", 580.0, 300.0);
+        open_small_window(&app, "add", &id, "Add download · WinDM", 620.0, 320.0);
         return Ok(());
     }
     engine.window_payloads.locked().insert(id.clone(), serde_json::json!({ "id": id, "url": url }));
-    open_small_window(&app, "add", &id, "Add download · WinDM", 580.0, 300.0);
+    open_small_window(&app, "add", &id, "Add download · WinDM", 620.0, 320.0);
     Ok(())
 }
 
 #[tauri::command]
 async fn open_download_window(app: AppHandle, engine: State<'_, Shared>, id: String) -> Result<(), String> {
     let name = engine.task(&id).map(|t| t.file_name).unwrap_or_default();
-    open_small_window(&app, "dl", &id, &format!("{name} · WinDM"), 540.0, 320.0);
+    open_small_window(&app, "dl", &id, &format!("{name} · WinDM"), 540.0, 360.0);
     Ok(())
 }
 

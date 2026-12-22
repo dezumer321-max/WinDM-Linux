@@ -237,7 +237,7 @@ async fn handle(stream: TcpStream, engine: Shared, token: String) {
             engine.set_hidden(&pre.id, true);
             let payload = serde_json::json!({ "id": id, "url": url, "quality": quality, "title": title, "thumbnail": thumbnail, "site": site, "label": label, "size": size, "streams": streams, "taskId": pre.id, "folder": pre.path });
             engine.window_payloads.locked().insert(id.clone(), payload);
-            crate::open_small_window(&app, "video", &id, "Download video · WinDM", 580.0, 360.0);
+            crate::open_small_window(&app, "video", &id, "Download video · WinDM", 620.0, 460.0);
             let _ = send(&mut write, &Response::Accepted { id }).await;
         }
         Request::Svgs { id, page, title, items } => {
@@ -290,7 +290,7 @@ async fn handle(stream: TcpStream, engine: Shared, token: String) {
                 let pre = engine.add_with_session(url.clone(), filename.clone(), None, true, None, session.clone());
                 engine.set_hidden(&pre.id, true);
                 engine.window_payloads.locked().insert(confirm_id.clone(), serde_json::json!({ "id": confirm_id, "url": url, "fileName": filename, "size": size, "mime": mime, "taskId": pre.id, "folder": pre.path.parent() }));
-                crate::open_small_window(&app, "confirm", &confirm_id, "Download file · WinDM", 580.0, 340.0);
+                crate::open_small_window(&app, "confirm", &confirm_id, "Download file · WinDM", 620.0, 380.0);
                 let _ = send(&mut write, &Response::Started { id: client_id.clone(), total_size: None }).await;
                 let answer = rx.await;
                 engine.window_payloads.locked().remove(&confirm_id);
@@ -349,7 +349,7 @@ async fn handle(stream: TcpStream, engine: Shared, token: String) {
                 let task = engine.add_with_session(url, filename, directory.map(PathBuf::from), true, None, session);
                 engine.replace_when_done(&task.id, old);
                 if engine.settings().show_download_window {
-                    crate::open_small_window(&app, "dl", &task.id, &format!("{} · WinDM", task.file_name), 460.0, 440.0);
+                    crate::open_small_window(&app, "dl", &task.id, &format!("{} · WinDM", task.file_name), 540.0, 360.0);
                 }
                 if !told {
                     let _ = send(&mut write, &Response::Started { id: client_id.clone(), total_size: None }).await;

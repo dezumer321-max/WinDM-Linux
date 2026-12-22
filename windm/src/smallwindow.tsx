@@ -76,7 +76,10 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
       const z = uiZoom();
       const targetW = Math.round(w * z);
       const targetH = Math.min(Math.ceil(h * z), window.screen.availHeight * z - 80);
-      if (h > 40 && (Math.abs(targetH - lastH) > 1 || Math.abs(targetW - lastW) > 1)) {
+      // Compare against the actual viewport size too: on Linux/GTK a pre-map setSize() can be ignored,
+      // so comparing only against lastW/lastH would skip retrying after the window is shown.
+      const actualMismatch = Math.abs(targetW - window.innerWidth * z) > 4 || Math.abs(targetH - window.innerHeight * z) > 4;
+      if (h > 40 && (actualMismatch || Math.abs(targetH - lastH) > 1 || Math.abs(targetW - lastW) > 1)) {
         lastH = targetH;
         lastW = targetW;
         const win = getCurrentWindow();
@@ -106,7 +109,7 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
 
 // The start windows are 580 wide so "Cancel · Speed · Download later · <queue> | ▾ · Start download" fits with a long
 // queue name (owner, 2026-11-28 late; it measured 575 px, it was 540 / 560).
-const WIDTH: Record<SmallKind, number> = { add: 580, login: 480, exists: 500, limit: 480, dl: 540, confirm: 580, video: 580, playlist: 640, spotify: 580, speed: 280, prespeed: 280, when: 270, queues: 240 };
+const WIDTH: Record<SmallKind, number> = { add: 620, login: 480, exists: 500, limit: 480, dl: 540, confirm: 620, video: 620, playlist: 640, spotify: 620, speed: 280, prespeed: 280, when: 270, queues: 240 };
 
 /** How long the Download video window waits for its qualities before it shows anyway ("Finding qualities…"). The
  *  backend's own fallback (`open_small_window`) waits longer. */
@@ -299,7 +302,7 @@ export function SmallWindow({ kind, id }: { kind: SmallKind; id: string }) {
   // windows turned gray whenever a flyout took the focus). The Speed flyout: Figma's flyout fill (#55).
   const background = isFlyout(kind) ? c.frost : (resolved.custom?.winui.base ?? winui[mode].base);
   return (
-    <FluentProvider theme={theme} customStyleHooks_unstable={winuiStyleHooks} style={{ ...vars, background, minHeight: "100vh", maxHeight: isFlyout(kind) ? undefined : "100vh", overflowY: isFlyout(kind) ? undefined : "auto" }}>
+    <FluentProvider theme={theme} customStyleHooks_unstable={winuiStyleHooks} style={{ ...vars, background, minHeight: "100vh", maxHeight: isFlyout(kind) ? undefined : "100vh", overflowX: "hidden", overflowY: isFlyout(kind) ? undefined : "auto" }}>
       <div ref={box}>{body}</div>
     </FluentProvider>
   );

@@ -298,6 +298,7 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
   const content = useRef<HTMLDivElement>(null);
   const [addon, setAddon] = useState<[string, number] | null>(null);
   const [hostStatus, setHostStatus] = useState<BrowserHostStatus | null>(null);
+  const [hostDone, setHostDone] = useState(false);
   useEffect(() => {
     if (page === "browser") {
       api.addonStatus().then(setAddon, () => setAddon(null));
@@ -661,17 +662,20 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
             <div style={{ display: "flex", gap: 8 }}>
               {isLinux && (
                 <Button
-                  onClick={() =>
+                  onClick={() => {
+                    setHostDone(false);
                     api
                       .registerBrowserHost()
                       .then((st) => {
                         setHostStatus(st);
-                        setToolNote(`Helper registered for: ${st.registeredBrowsers.join(", ")}`);
+                        setHostDone(true);
+                        setToolNote(`Registered for ${st.registeredBrowsers.join(", ")}. Next: click Open folder → Load unpacked in chrome://extensions.`);
+                        setTimeout(() => setHostDone(false), 3000);
                       })
-                      .catch((e) => setToolNote(String(e)))
-                  }
+                      .catch((e) => setToolNote(String(e)));
+                  }}
                 >
-                  Connect browsers
+                  {hostDone ? "Connected ✓" : "Connect browsers"}
                 </Button>
               )}
               <Button onClick={() => api.openExtensionFolder().catch((e) => setToolNote(String(e)))}>Open folder</Button>
