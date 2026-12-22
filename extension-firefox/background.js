@@ -388,7 +388,11 @@ syncBrowserUi();
 // ---- Settings kept in WinDM (Settings › Browser, owner 2026-11-29): Send browser downloads to WinDM, Video button on
 // web pages, Sites to skip. WinDM is the source; the add-on keeps the last copy in storage (used when WinDM isn't
 // running). Asked at most every 30 s: at start, when a page loads (content.js) and when the pop-up opens.
-const browserLabel = (navigator.userAgentData && navigator.userAgentData.brands.some((b) => /Edge/i.test(b.brand))) || /Edg\//.test(navigator.userAgent) ? "Edge" : "Chrome";
+const browserLabel = /Firefox\//.test(navigator.userAgent)
+  ? "Firefox"
+  : (navigator.userAgentData && navigator.userAgentData.brands.some((b) => /Edge/i.test(b.brand))) || /Edg\//.test(navigator.userAgent)
+    ? "Edge"
+    : "Chrome";
 let prefsAt = 0;
 function storePrefs(reply) {
   if (!reply || reply.type !== "prefs") return false;
@@ -517,6 +521,8 @@ function mediaKind(url, type) {
 // Round F: the referrer and user agent the page sent with each request it made for media, so WinDM can ask for a
 // caught stream the same way (some video servers check them). Recent requests only, in memory.
 const sentHeaders = new Map();
+// Firefox doesn't support Chromium's "extraHeaders" option (throws TypeError and stops background.js).
+const sendHeaderOpts = /Firefox\//.test(navigator.userAgent) ? ["requestHeaders"] : ["requestHeaders", "extraHeaders"];
 chrome.webRequest.onSendHeaders.addListener(
   (d) => {
     if (d.tabId < 0) return;
@@ -526,7 +532,7 @@ chrome.webRequest.onSendHeaders.addListener(
     if (sentHeaders.size > 300) sentHeaders.delete(sentHeaders.keys().next().value);
   },
   { urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"] },
-  ["requestHeaders", "extraHeaders"],
+  sendHeaderOpts,
 );
 
 // Never DRM (owner): a stream list that names a DRM system (Widevine, PlayReady, FairPlay) or SAMPLE-AES, and a DASH
