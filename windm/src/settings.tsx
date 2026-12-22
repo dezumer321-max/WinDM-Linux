@@ -223,8 +223,8 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
         magnet: { ...ROWS.magnet, desc: "Set WinDM as the default magnet link handler" },
         proxyPassword: { ...ROWS.proxyPassword, desc: "Kept in your desktop keyring (Secret Service), not in WinDM's files" },
         about: { ...ROWS.about, desc: "A download manager for Linux" },
-        addon: { ...ROWS.addon, desc: "For Chrome, Chromium, Edge and Brave: Connect browsers, then Load unpacked → this folder", words: "extension edge chrome chromium brave" },
-        takeover: { ...ROWS.takeover, desc: "Files you download in Chrome, Chromium, Edge or Brave open here" },
+        addon: { ...ROWS.addon, desc: "Chrome/Edge/Brave: Load unpacked. Firefox: about:debugging → Load Temporary Add-on", words: "extension edge chrome chromium brave firefox" },
+        takeover: { ...ROWS.takeover, desc: "Files you download in Chrome, Chromium, Edge, Brave or Firefox open here" },
         rpc: { ...ROWS.rpc, desc: "For apps and add-ons made for aria2. Only apps on this computer can" },
       }
     : ROWS;
@@ -678,7 +678,10 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
                   {hostDone ? "Connected ✓" : "Connect browsers"}
                 </Button>
               )}
-              <Button onClick={() => api.openExtensionFolder().catch((e) => setToolNote(String(e)))}>Open folder</Button>
+              <Button onClick={() => api.openExtensionFolder().catch((e) => setToolNote(String(e)))}>Chrome folder</Button>
+              {isLinux && (
+                <Button onClick={() => api.openFirefoxExtensionFolder().catch((e) => setToolNote(String(e)))}>Firefox folder</Button>
+              )}
             </div>
           </Rl>
           <Rl id="takeover">{sw(st.browserTakeover ?? true, (v) => ({ browserTakeover: v }))}</Rl>

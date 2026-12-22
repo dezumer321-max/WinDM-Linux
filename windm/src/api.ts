@@ -477,6 +477,7 @@ export const api = {
   missingFiles: () => invoke<string[]>("missing_files"),
   fileIcon: (path: string) => invoke<string | null>("file_icon", { path }),
   openExtensionFolder: () => invoke<string>("open_extension_folder"),
+  openFirefoxExtensionFolder: () => invoke<string>("open_firefox_extension_folder"),
   browserHostStatus: () => invoke<BrowserHostStatus>("browser_host_status"),
   registerBrowserHost: () => invoke<BrowserHostStatus>("register_browser_host"),
   /** Settings › Browser: [browser, seconds since the add-on last asked for its settings], or null. */

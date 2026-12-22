@@ -332,7 +332,7 @@ pub fn build_report() -> SetupReport {
     let host_installed = !host_status.detected_browsers.is_empty()
         && host_status.registered_browsers.len() >= host_status.detected_browsers.len();
     let host_desc = if host_status.detected_browsers.is_empty() {
-        "No Chromium-based browser detected yet (Chrome, Chromium, Edge, Brave).".to_string()
+        "No supported browser detected yet (Chrome, Chromium, Edge, Brave, Firefox).".to_string()
     } else if host_installed {
         format!("Connected for: {}.", host_status.registered_browsers.join(", "))
     } else {

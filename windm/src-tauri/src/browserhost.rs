@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager};
 
 pub const HOST_NAME: &str = "com.windm.host";
 const DEFAULT_EXTENSION_ID: &str = "gnpbidgogelnpdkjggbjmeghpfmmkadf";
+const FIREFOX_EXTENSION_ID: &str = "windm@app.windm.desktop";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +28,7 @@ struct Target {
     manifest_rel: &'static str,
     bins: &'static [&'static str],
     config_rel: &'static str,
+    firefox: bool,
 }
 
 const TARGETS: &[Target] = &[
@@ -36,6 +38,7 @@ const TARGETS: &[Target] = &[
         manifest_rel: ".config/google-chrome/NativeMessagingHosts",
         bins: &["google-chrome", "google-chrome-stable"],
         config_rel: ".config/google-chrome",
+        firefox: false,
     },
     Target {
         id: "chromium",
@@ -43,6 +46,7 @@ const TARGETS: &[Target] = &[
         manifest_rel: ".config/chromium/NativeMessagingHosts",
         bins: &["chromium", "chromium-browser"],
         config_rel: ".config/chromium",
+        firefox: false,
     },
     Target {
         id: "edge",
@@ -50,6 +54,7 @@ const TARGETS: &[Target] = &[
         manifest_rel: ".config/microsoft-edge/NativeMessagingHosts",
         bins: &["microsoft-edge", "microsoft-edge-stable"],
         config_rel: ".config/microsoft-edge",
+        firefox: false,
     },
     Target {
         id: "brave",
@@ -57,6 +62,15 @@ const TARGETS: &[Target] = &[
         manifest_rel: ".config/BraveSoftware/Brave-Browser/NativeMessagingHosts",
         bins: &["brave-browser", "brave"],
         config_rel: ".config/BraveSoftware/Brave-Browser",
+        firefox: false,
+    },
+    Target {
+        id: "firefox",
+        label: "Firefox",
+        manifest_rel: ".mozilla/native-messaging-hosts",
+        bins: &["firefox", "firefox-esr"],
+        config_rel: ".mozilla/firefox",
+        firefox: true,
     },
 ];
 
@@ -87,11 +101,9 @@ fn manifest_valid(home: &Path, t: &Target, expected_host: Option<&Path>) -> bool
     true
 }
 
-/// Finds `browser-extension/` in packaged resources, or falls back to the repo's
-/// `extension-chrome/` folder during `tauri dev` / debug builds.
-pub fn extension_dir(app: &AppHandle) -> Option<PathBuf> {
+pub fn extension_dir_named(app: &AppHandle, resource_name: &str, dev_name: &str) -> Option<PathBuf> {
     if let Ok(res) = app.path().resource_dir() {
-        let bundled = res.join("browser-extension");
+        let bundled = res.join(resource_name);
         if bundled.is_dir() {
             return Some(bundled);
         }
@@ -99,17 +111,27 @@ pub fn extension_dir(app: &AppHandle) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("browser-extension"));
-            // target/debug/windm -> ../../extension-chrome
-            candidates.push(dir.join("../../extension-chrome"));
-            candidates.push(dir.join("../../../extension-chrome"));
+            candidates.push(dir.join(resource_name));
+            candidates.push(dir.join(format!("../../{dev_name}")));
+            candidates.push(dir.join(format!("../../../{dev_name}")));
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("extension-chrome"));
-        candidates.push(cwd.join("../extension-chrome"));
+        candidates.push(cwd.join(dev_name));
+        candidates.push(cwd.join(format!("../{dev_name}")));
     }
     candidates.into_iter().find(|p| p.join("manifest.json").is_file()).and_then(|p| p.canonicalize().ok())
+}
+
+/// Finds `browser-extension/` in packaged resources, or falls back to the repo's
+/// `extension-chrome/` folder during `tauri dev` / debug builds.
+pub fn extension_dir(app: &AppHandle) -> Option<PathBuf> {
+    extension_dir_named(app, "browser-extension", "extension-chrome")
+}
+
+/// Finds `browser-extension-firefox/` in packaged resources, or falls back to `extension-firefox/`.
+pub fn firefox_extension_dir(app: &AppHandle) -> Option<PathBuf> {
+    extension_dir_named(app, "browser-extension-firefox", "extension-firefox")
 }
 
 /// Finds `windm-nmhost` next to the app binary, in packaged resources, or in
@@ -190,7 +212,18 @@ pub(crate) fn manifest_bytes(host: &Path, ext_id: &str) -> Result<Vec<u8>, Strin
     serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())
 }
 
-/// Registers `com.windm.host.json` for every detected Chromium-family browser (no root required).
+pub(crate) fn firefox_manifest_bytes(host: &Path, gecko_id: &str) -> Result<Vec<u8>, String> {
+    let manifest = serde_json::json!({
+        "name": HOST_NAME,
+        "description": "WinDM native messaging host",
+        "path": host.display().to_string(),
+        "type": "stdio",
+        "allowed_extensions": [gecko_id],
+    });
+    serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())
+}
+
+/// Registers `com.windm.host.json` for every detected Chromium-family browser and Firefox (no root required).
 pub fn register_detected(app: Option<&AppHandle>) -> Result<BrowserHostStatus, String> {
     #[cfg(not(target_os = "linux"))]
     {
@@ -202,7 +235,8 @@ pub fn register_detected(app: Option<&AppHandle>) -> Result<BrowserHostStatus, S
             .ok_or_else(|| "Browser helper binary (windm-nmhost) wasn't found. Build it with `cargo build --release -p windm-nmhost`.".to_string())?;
         let ext_id = extension_id(app);
         let home = dirs::home_dir().ok_or_else(|| "Could not determine home directory".to_string())?;
-        let bytes = manifest_bytes(&host, &ext_id)?;
+        let chrome_bytes = manifest_bytes(&host, &ext_id)?;
+        let firefox_bytes = firefox_manifest_bytes(&host, FIREFOX_EXTENSION_ID)?;
         let mut any = false;
         for t in TARGETS {
             if !target_detected(&home, t) {
@@ -211,12 +245,13 @@ pub fn register_detected(app: Option<&AppHandle>) -> Result<BrowserHostStatus, S
             let dir = home.join(t.manifest_rel);
             std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
             let path = dir.join(format!("{HOST_NAME}.json"));
-            std::fs::write(&path, &bytes).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
+            let bytes = if t.firefox { &firefox_bytes } else { &chrome_bytes };
+            std::fs::write(&path, bytes).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
             tracing::info!("registered native messaging host for {} ({})", t.label, t.id);
             any = true;
         }
         if !any {
-            return Err("No Chromium-based browser (Chrome, Chromium, Edge, or Brave) was detected.".into());
+            return Err("No supported browser (Chrome, Chromium, Edge, Brave, or Firefox) was detected.".into());
         }
         Ok(build_status(app))
     }
@@ -244,5 +279,15 @@ mod tests {
         assert_eq!(v["type"], "stdio");
         assert_eq!(v["path"], "/usr/lib/WinDM/windm-nmhost");
         assert_eq!(v["allowed_origins"][0], format!("chrome-extension://{DEFAULT_EXTENSION_ID}/"));
+    }
+
+    #[test]
+    fn firefox_manifest_uses_allowed_extensions() {
+        let bytes = firefox_manifest_bytes(Path::new("/usr/lib/WinDM/windm-nmhost"), FIREFOX_EXTENSION_ID).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["name"], HOST_NAME);
+        assert_eq!(v["type"], "stdio");
+        assert_eq!(v["allowed_extensions"][0], FIREFOX_EXTENSION_ID);
+        assert!(v.get("allowed_origins").is_none());
     }
 }

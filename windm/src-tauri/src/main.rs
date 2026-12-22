@@ -415,6 +415,14 @@ fn open_extension_folder(app: tauri::AppHandle) -> Result<String, String> {
     Ok(dir.display().to_string())
 }
 
+#[tauri::command]
+fn open_firefox_extension_folder(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = browserhost::firefox_extension_dir(&app)
+        .ok_or_else(|| "The Firefox extension folder wasn't found next to WinDM.".to_string())?;
+    let _ = std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" }).arg(&dir).spawn();
+    Ok(dir.display().to_string())
+}
+
 // ------------------------------------------------------------ queues (scheduler)
 
 /// Opens the OS Default Apps settings (magnet links, .torrent files).
@@ -625,7 +633,7 @@ fn main() {
             commands::tasks::import_settings,
             commands::tasks::reset_settings,
             commands::tasks::task_segments, commands::tasks::set_task_options,
-            open_extension_folder,
+            open_extension_folder, open_firefox_extension_folder,
             browserhost::browser_host_status, browserhost::register_browser_host,
             commands::tasks::put_queue, commands::tasks::delete_queue, commands::tasks::start_queue, commands::tasks::stop_queue, commands::tasks::set_task_queue, commands::tasks::move_task, commands::tasks::cancel_queue_action,
             commands::tasks::file_icon,

@@ -79,7 +79,28 @@
       "../../extension-chrome/images/icon16.png": "browser-extension/images/icon16.png",
       "../../extension-chrome/images/icon32.png": "browser-extension/images/icon32.png",
       "../../extension-chrome/images/icon48.png": "browser-extension/images/icon48.png",
-      "../../extension-chrome/images/icon128.png": "browser-extension/images/icon128.png"
+      "../../extension-chrome/images/icon128.png": "browser-extension/images/icon128.png",
+      "../../extension-firefox/manifest.json": "browser-extension-firefox/manifest.json",
+      "../../extension-firefox/extension_id.txt": "browser-extension-firefox/extension_id.txt",
+      "../../extension-firefox/background.js": "browser-extension-firefox/background.js",
+      "../../extension-firefox/content.js": "browser-extension-firefox/content.js",
+      "../../extension-firefox/ig-page.js": "browser-extension-firefox/ig-page.js",
+      "../../extension-firefox/page-data.js": "browser-extension-firefox/page-data.js",
+      "../../extension-firefox/popup.html": "browser-extension-firefox/popup.html",
+      "../../extension-firefox/popup.js": "browser-extension-firefox/popup.js",
+      "../../extension-firefox/images/ui/logo.png": "browser-extension-firefox/images/ui/logo.png",
+      "../../extension-firefox/images/ui/dot.svg": "browser-extension-firefox/images/ui/dot.svg",
+      "../../extension-firefox/images/ui/settings.svg": "browser-extension-firefox/images/ui/settings.svg",
+      "../../extension-firefox/images/ui/open.svg": "browser-extension-firefox/images/ui/open.svg",
+      "../../extension-firefox/images/ui/download.svg": "browser-extension-firefox/images/ui/download.svg",
+      "../../extension-firefox/images/ui/svg.svg": "browser-extension-firefox/images/ui/svg.svg",
+      "../../extension-firefox/images/ui/link.svg": "browser-extension-firefox/images/ui/link.svg",
+      "../../extension-firefox/images/ui/video.svg": "browser-extension-firefox/images/ui/video.svg",
+      "../../extension-firefox/images/ui/audio.svg": "browser-extension-firefox/images/ui/audio.svg",
+      "../../extension-firefox/images/icon16.png": "browser-extension-firefox/images/icon16.png",
+      "../../extension-firefox/images/icon32.png": "browser-extension-firefox/images/icon32.png",
+      "../../extension-firefox/images/icon48.png": "browser-extension-firefox/images/icon48.png",
+      "../../extension-firefox/images/icon128.png": "browser-extension-firefox/images/icon128.png"
     }
   }
 }
