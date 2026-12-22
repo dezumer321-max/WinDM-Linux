@@ -52,14 +52,24 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
         const cs = getComputedStyle(f);
         const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
         const gap = parseFloat(cs.columnGap || cs.gap) || 0;
-        const kids = [...f.children].filter((k) => {
-          const kc = getComputedStyle(k);
-          return kc.display !== "none" && parseFloat(kc.flexGrow) === 0;
-        });
-        const kidsW = kids.reduce((sum, k) => sum + Math.ceil(k.getBoundingClientRect().width), 0);
-        // Include space between left & right groups (one extra gap) + breathing room so buttons never touch/clip.
-        const sumW = Math.ceil(pad + kidsW + gap * (kids.length + 1) + 12);
-        max = Math.max(max, Math.ceil(f.scrollWidth) + 2, sumW);
+        const visibleKids = [...f.children].filter((k) => getComputedStyle(k).display !== "none");
+        const fixedKids = visibleKids.filter((k) => parseFloat(getComputedStyle(k).flexGrow) === 0);
+        const kidWidth = (k: Element): number => {
+          const h = k as HTMLElement;
+          const r = Math.ceil(h.getBoundingClientRect().width);
+          const sw = Math.ceil(h.scrollWidth);
+          // For split-button wrappers (.split), sum their inner buttons too so clipped text isn't undercounted.
+          if (h.children.length > 1 && getComputedStyle(h).display.includes("flex")) {
+            const inner = [...h.children].reduce((s, c) => s + Math.max(Math.ceil((c as HTMLElement).scrollWidth), Math.ceil(c.getBoundingClientRect().width)), 0);
+            const ig = parseFloat(getComputedStyle(h).columnGap || getComputedStyle(h).gap) || 0;
+            return Math.max(r, sw, inner + ig * (h.children.length - 1));
+          }
+          return Math.max(r, sw);
+        };
+        const kidsW = fixedKids.reduce((sum, k) => sum + kidWidth(k), 0);
+        const gapsW = gap * Math.max(0, visibleKids.length - 1);
+        const sumW = Math.ceil(pad + kidsW + gapsW + 24);
+        max = Math.max(max, Math.ceil(f.scrollWidth) + 12, sumW);
       }
       return max;
     };
@@ -67,18 +77,22 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
       // Open flyouts (Speed, When done) open upward over the window (owner, FEEDBACK #23: the window keeps its size);
       // only when there's no room above (details hidden) do they hang below and the window grows to show them.
       const bottoms = [...document.querySelectorAll(".fui-PopoverSurface")].map((p) => p.getBoundingClientRect().bottom + 12);
-      const h = Math.ceil(Math.max(el.offsetHeight, el.scrollHeight, el.getBoundingClientRect().height, ...bottoms)) + 2;
+      const firstH = (el.firstElementChild as HTMLElement | null)?.scrollHeight ?? 0;
+      const h = Math.ceil(Math.max(el.offsetHeight, el.scrollHeight, el.getBoundingClientRect().height, firstH, ...bottoms)) + 6;
       // A window can ask for another width (a Spotify playlist is wider than a song): data-width on its body.
-      // Also hug footer buttons on Linux (system fonts can be wider than Segoe UI Variable): never let buttons wrap or clip.
+      // Also hug footer buttons on Linux (system fonts / text scaling can be wider than Segoe UI Variable).
       const baseW = Number((el.firstElementChild as HTMLElement | null)?.dataset.width) || width;
-      const w = Math.min(Math.max(baseW, measureFooterW()), Math.max(baseW, window.screen.availWidth - 40));
+      const scrollbarW = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+      const w = Math.min(Math.max(baseW, measureFooterW() + scrollbarW), Math.max(baseW, window.screen.availWidth - 40));
       // Settings › Size zooms the page: the window is that much bigger than the page's own pixels.
       const z = uiZoom();
       const targetW = Math.round(w * z);
       const targetH = Math.min(Math.ceil(h * z), window.screen.availHeight * z - 80);
-      // Compare against the actual viewport size too: on Linux/GTK a pre-map setSize() can be ignored,
-      // so comparing only against lastW/lastH would skip retrying after the window is shown.
-      const actualMismatch = Math.abs(targetW - window.innerWidth * z) > 4 || Math.abs(targetH - window.innerHeight * z) > 4;
+      // Compare against the usable viewport (clientWidth/clientHeight excludes scrollbars) so GTK/X11
+      // ignored resizes or scrollbar theft always trigger a corrective resize.
+      const liveW = (document.documentElement.clientWidth || window.innerWidth) * z;
+      const liveH = (document.documentElement.clientHeight || window.innerHeight) * z;
+      const actualMismatch = Math.abs(targetW - liveW) > 4 || Math.abs(targetH - liveH) > 4;
       if (h > 40 && (actualMismatch || Math.abs(targetH - lastH) > 1 || Math.abs(targetW - lastW) > 1)) {
         lastH = targetH;
         lastW = targetW;
@@ -88,7 +102,14 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
         lastSize.current = { width: size.width, height: size.height };
         // Each resize waits for the one before, so "shown" waits for the last size. The window is centered by the
         // backend right before it shows (`window_ready`), at its final size (owner, 2026-11-28 late: it jumped).
-        sized.current = sized.current.then(() => win.setSize(size)).catch(() => {});
+        sized.current = sized.current
+          .then(() => win.setSize(size))
+          .then(() => {
+            // If a prior tighter size caused the scroll container to scroll down, snap back to the top.
+            const scroller = el.parentElement;
+            if (scroller && scroller.scrollTop > 0 && scroller.scrollHeight <= scroller.clientHeight + 2) scroller.scrollTop = 0;
+          })
+          .catch(() => {});
       }
     };
     fitNow.current = fit;
@@ -109,7 +130,7 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>, width: number
 
 // The start windows are 580 wide so "Cancel · Speed · Download later · <queue> | ▾ · Start download" fits with a long
 // queue name (owner, 2026-11-28 late; it measured 575 px, it was 540 / 560).
-const WIDTH: Record<SmallKind, number> = { add: 620, login: 480, exists: 500, limit: 480, dl: 540, confirm: 620, video: 620, playlist: 640, spotify: 620, speed: 280, prespeed: 280, when: 270, queues: 240 };
+const WIDTH: Record<SmallKind, number> = { add: 680, login: 480, exists: 500, limit: 480, dl: 560, confirm: 680, video: 700, playlist: 680, spotify: 680, speed: 280, prespeed: 280, when: 270, queues: 240 };
 
 /** How long the Download video window waits for its qualities before it shows anyway ("Finding qualities…"). The
  *  backend's own fallback (`open_small_window`) waits longer. */
@@ -272,6 +293,7 @@ export function SmallWindow({ kind, id }: { kind: SmallKind; id: string }) {
       // On Linux/GTK, re-measure once the window is mapped and fonts/Griffel styles have settled.
       setTimeout(() => alive && fitNow.current(), 80);
       setTimeout(() => alive && fitNow.current(), 250);
+      setTimeout(() => alive && fitNow.current(), 500);
     })();
     return () => {
       alive = false;
