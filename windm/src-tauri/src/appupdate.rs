@@ -32,14 +32,30 @@ pub enum UpdateState {
     Latest,
     /// A newer version is out (Update automatically is off, or its download failed).
     Available { version: String },
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
     Downloading { version: String, percent: u8 },
-    /// Downloaded and signature-checked; installs on Restart now or when WinDM quits.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    /// Downloaded and checksum/signature-checked; installs on Restart now or when WinDM quits.
     Ready { version: String },
     /// Restart now was pressed while downloads were running: installs when they finish.
     Waiting { version: String },
     Failed { message: String },
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LinuxPkgKind {
+    AppImage,
+    Deb,
+    Rpm,
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Debug)]
+struct LinuxAsset {
+    version: String,
+    file_name: String,
+    url: String,
+    sums_url: Option<String>,
+    kind: LinuxPkgKind,
 }
 
 #[derive(Default)]
@@ -47,6 +63,8 @@ pub struct AppUpdate {
     state: Mutex<UpdateState>,
     #[cfg(not(target_os = "linux"))]
     found: Mutex<Option<Update>>,
+    #[cfg(target_os = "linux")]
+    linux_found: Mutex<Option<LinuxAsset>>,
     ready: Mutex<Option<PathBuf>>,
     launched: AtomicBool,
     busy: AtomicBool,
@@ -96,8 +114,55 @@ fn is_newer_version(latest: &str, current: &str) -> bool {
 
 #[cfg(target_os = "linux")]
 const LINUX_RELEASES_API: &str = "https://api.github.com/repos/dezumer321-max/WinDM-Linux/releases/latest";
+
 #[cfg(target_os = "linux")]
-const LINUX_RELEASES_PAGE: &str = "https://github.com/dezumer321-max/WinDM-Linux/releases/latest";
+fn detect_linux_pkg_kind() -> LinuxPkgKind {
+    if std::env::var_os("APPIMAGE").is_some_and(|v| !v.is_empty()) {
+        return LinuxPkgKind::AppImage;
+    }
+    let report = crate::setup::build_report();
+    match report.family.as_str() {
+        "debian" => LinuxPkgKind::Deb,
+        "fedora" | "suse" => LinuxPkgKind::Rpm,
+        _ => LinuxPkgKind::AppImage,
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn pick_linux_asset(release_json: &serde_json::Value, version: &str, preferred: LinuxPkgKind) -> Option<LinuxAsset> {
+    let assets = release_json["assets"].as_array()?;
+    let sums_url = assets
+        .iter()
+        .find(|a| a["name"].as_str() == Some("SHA256SUMS.txt"))
+        .and_then(|a| a["browser_download_url"].as_str())
+        .map(str::to_string);
+    let ext_for = |k: &LinuxPkgKind| match k {
+        LinuxPkgKind::AppImage => ".AppImage",
+        LinuxPkgKind::Deb => ".deb",
+        LinuxPkgKind::Rpm => ".rpm",
+    };
+    let order = match preferred {
+        LinuxPkgKind::AppImage => [LinuxPkgKind::AppImage, LinuxPkgKind::Deb, LinuxPkgKind::Rpm],
+        LinuxPkgKind::Deb => [LinuxPkgKind::Deb, LinuxPkgKind::AppImage, LinuxPkgKind::Rpm],
+        LinuxPkgKind::Rpm => [LinuxPkgKind::Rpm, LinuxPkgKind::AppImage, LinuxPkgKind::Deb],
+    };
+    for kind in order {
+        let suffix = ext_for(&kind);
+        if let Some(found) = assets.iter().find(|a| {
+            a["name"].as_str().is_some_and(|n| n.ends_with(suffix))
+                && a["browser_download_url"].as_str().is_some()
+        }) {
+            return Some(LinuxAsset {
+                version: version.to_string(),
+                file_name: found["name"].as_str()?.to_string(),
+                url: found["browser_download_url"].as_str()?.to_string(),
+                sums_url,
+                kind,
+            });
+        }
+    }
+    None
+}
 
 /// Checks for a newer version. `user` = the Check for updates button (shows "You have the latest version").
 pub async fn check(app: AppHandle, user: bool) {
@@ -131,19 +196,32 @@ pub async fn check(app: AppHandle, user: bool) {
                 set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
             }
             Ok(resp) if resp.status().is_success() => {
-                let tag = resp
+                let json = resp
                     .text()
                     .await
                     .ok()
-                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                    .and_then(|v| v["tag_name"].as_str().map(str::to_string));
-                if let Some(tag) = tag {
-                    let clean = tag.trim_start_matches('v').to_string();
-                    if is_newer_version(&clean, env!("CARGO_PKG_VERSION")) {
-                        set(&app, UpdateState::Available { version: clean });
-                    } else {
-                        set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+                let Some(json) = json else {
+                    set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
+                    u.busy.store(false, Ordering::SeqCst);
+                    return;
+                };
+                let tag = json["tag_name"].as_str().unwrap_or("");
+                let clean = tag.trim_start_matches('v').to_string();
+                if !clean.is_empty() && is_newer_version(&clean, env!("CARGO_PKG_VERSION")) {
+                    let preferred = detect_linux_pkg_kind();
+                    if let Some(asset) = pick_linux_asset(&json, &clean, preferred) {
+                        *u.linux_found.lock().unwrap() = Some(asset);
+                        let auto = app.state::<Shared>().settings().app_auto_update;
+                        u.busy.store(false, Ordering::SeqCst);
+                        if auto {
+                            download(app).await;
+                        } else {
+                            set(&app, UpdateState::Available { version: clean });
+                        }
+                        return;
                     }
+                    set(&app, UpdateState::Available { version: clean });
                 } else {
                     set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
                 }
@@ -191,13 +269,99 @@ pub async fn check(app: AppHandle, user: bool) {
     }
 }
 
-/// Downloads the version `check` found and checks its signature (Windows),
-/// or opens the GitHub Releases page (Linux).
+/// Downloads the version `check` found and checks its SHA-256 / signature.
 pub async fn download(app: AppHandle) {
     #[cfg(target_os = "linux")]
     {
-        let _ = std::process::Command::new("xdg-open").arg(LINUX_RELEASES_PAGE).spawn();
-        let _ = app;
+        use sha2::Digest;
+        let u = app.state::<AppUpdate>();
+        let Some(asset) = u.linux_found.lock().unwrap().clone() else { return };
+        if u.busy.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let version = asset.version.clone();
+        set(&app, UpdateState::Downloading { version: version.clone(), percent: 0 });
+        let client = crate::engine::tools_client();
+        let saved: Result<PathBuf, String> = async {
+            let dir = update_dir();
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let part = dir.join(format!("{}.part", asset.file_name));
+            let dest = dir.join(&asset.file_name);
+
+            let mut resp = client
+                .get(&asset.url)
+                .header(reqwest::header::USER_AGENT, format!("WinDM-Linux/{}", env!("CARGO_PKG_VERSION")))
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!("HTTP {}", resp.status()));
+            }
+            let total = resp.content_length().unwrap_or(0);
+            let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+            let mut hasher = sha2::Sha256::new();
+            let mut got = 0u64;
+            let mut last = 0u8;
+            while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                use std::io::Write;
+                file.write_all(&chunk).map_err(|e| e.to_string())?;
+                hasher.update(&chunk);
+                got += chunk.len() as u64;
+                if total > 0 {
+                    let p = ((got * 100) / total).min(100) as u8;
+                    if p >= last + 5 || p == 100 {
+                        last = p;
+                        set(&app, UpdateState::Downloading { version: version.clone(), percent: p });
+                    }
+                }
+            }
+            drop(file);
+            let actual = format!("{:x}", hasher.finalize());
+
+            // Verify SHA-256 against release SHA256SUMS.txt when published.
+            if let Some(sums_url) = &asset.sums_url {
+                let list = client
+                    .get(sums_url)
+                    .header(reqwest::header::USER_AGENT, format!("WinDM-Linux/{}", env!("CARGO_PKG_VERSION")))
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        let _ = std::fs::remove_file(&part);
+                        format!("Couldn't read checksums: {e}")
+                    })?;
+                if !list.status().is_success() {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(format!("Couldn't read checksums (HTTP {}).", list.status()));
+                }
+                let text = list.text().await.map_err(|e| {
+                    let _ = std::fs::remove_file(&part);
+                    e.to_string()
+                })?;
+                let Some(expected) = crate::tools::sha256_from_list(&text, &asset.file_name) else {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(format!("No checksum found for {} — download discarded.", asset.file_name));
+                };
+                if actual != expected {
+                    let _ = std::fs::remove_file(&part);
+                    return Err("Checksum mismatch — download discarded. Try again.".into());
+                }
+            }
+            std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+            Ok(dest)
+        }
+        .await;
+        u.busy.store(false, Ordering::SeqCst);
+        match saved {
+            Ok(path) => {
+                *u.ready.lock().unwrap() = Some(path);
+                crate::errors::note(&app, "Updates", "WinDM", &format!("WinDM {version} downloaded; it installs on Restart now or when WinDM quits"));
+                set(&app, UpdateState::Ready { version });
+            }
+            Err(e) => {
+                crate::errors::report(&app, "Updates", "WinDM", &format!("Couldn't download WinDM {version}: {e}"), false);
+                set(&app, UpdateState::Available { version });
+            }
+        }
         return;
     }
     #[cfg(not(target_os = "linux"))]
@@ -278,15 +442,76 @@ fn launch(app: &AppHandle, quitting: bool) {
     if u.launched.swap(true, Ordering::SeqCst) {
         return;
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = std::fs::metadata(&path) {
-            let mut perms = meta.permissions();
-            perms.set_mode(perms.mode() | 0o755);
-            let _ = std::fs::set_permissions(&path, perms);
+        let asset_kind = u.linux_found.lock().unwrap().as_ref().map(|a| a.kind.clone());
+        let spawned = match asset_kind {
+            Some(LinuxPkgKind::AppImage) => {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(meta) = std::fs::metadata(&path) {
+                    let mut perms = meta.permissions();
+                    perms.set_mode(perms.mode() | 0o755);
+                    let _ = std::fs::set_permissions(&path, perms);
+                }
+                if let Some(target) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
+                    let script = if quitting {
+                        "sleep 1; cp -f \"$1\" \"$2.new\" && chmod 755 \"$2.new\" && mv -f \"$2.new\" \"$2\""
+                    } else {
+                        "sleep 1; cp -f \"$1\" \"$2.new\" && chmod 755 \"$2.new\" && mv -f \"$2.new\" \"$2\" && exec \"$2\""
+                    };
+                    std::process::Command::new("sh")
+                        .args(["-c", script, "windm-update"])
+                        .arg(&path)
+                        .arg(&target)
+                        .spawn()
+                } else {
+                    std::process::Command::new("sh")
+                        .args(["-c", if quitting { "chmod 755 \"$1\"" } else { "sleep 1; exec \"$1\"" }, "windm-update"])
+                        .arg(&path)
+                        .spawn()
+                }
+            }
+            Some(LinuxPkgKind::Deb) => {
+                let script = if quitting {
+                    "pkexec apt-get install -y \"$1\""
+                } else {
+                    "pkexec apt-get install -y \"$1\" && sleep 1 && nohup \"$(command -v windm || echo /usr/bin/windm)\" </dev/null >/dev/null 2>&1 &"
+                };
+                std::process::Command::new("sh")
+                    .args(["-c", script, "windm-update"])
+                    .arg(&path)
+                    .spawn()
+            }
+            Some(LinuxPkgKind::Rpm) => {
+                let script = if quitting {
+                    "if command -v dnf >/dev/null 2>&1; then pkexec dnf install -y \"$1\"; else pkexec zypper --non-interactive install --allow-unsigned-rpm \"$1\"; fi"
+                } else {
+                    "if command -v dnf >/dev/null 2>&1; then pkexec dnf install -y \"$1\"; else pkexec zypper --non-interactive install --allow-unsigned-rpm \"$1\"; fi && sleep 1 && nohup \"$(command -v windm || echo /usr/bin/windm)\" </dev/null >/dev/null 2>&1 &"
+                };
+                std::process::Command::new("sh")
+                    .args(["-c", script, "windm-update"])
+                    .arg(&path)
+                    .spawn()
+            }
+            None => std::process::Command::new("xdg-open").arg(&path).spawn(),
+        };
+        if let Err(e) = spawned {
+            u.launched.store(false, Ordering::SeqCst);
+            crate::errors::report(app, "Updates", "WinDM", &format!("Couldn't start the WinDM update: {e}"), false);
+            return;
         }
+        if !quitting {
+            app.state::<Shared>().pause_all();
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                app.exit(0);
+            });
+        }
+        return;
     }
+    #[cfg(not(target_os = "linux"))]
+    {
     let mut args = vec!["--update"];
     if quitting {
         args.push("--no-start");
@@ -312,6 +537,7 @@ fn launch(app: &AppHandle, quitting: bool) {
             tokio::time::sleep(Duration::from_millis(600)).await;
             app.exit(0);
         });
+    }
     }
 }
 
@@ -362,5 +588,24 @@ mod tests {
         assert!(is_newer_version("v2.0.0", "1.9.41"));
         assert!(!is_newer_version("1.9.41", "1.9.41"));
         assert!(!is_newer_version("v1.9.40", "1.9.41"));
+    }
+
+    #[test]
+    fn picks_matching_linux_release_asset() {
+        let json = serde_json::json!({
+            "assets": [
+                { "name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/SHA256SUMS.txt" },
+                { "name": "WinDM_1.9.42_amd64.deb", "browser_download_url": "https://example.com/WinDM.deb" },
+                { "name": "WinDM-1.9.42-1.x86_64.rpm", "browser_download_url": "https://example.com/WinDM.rpm" },
+                { "name": "WinDM_1.9.42_amd64.AppImage", "browser_download_url": "https://example.com/WinDM.AppImage" }
+            ]
+        });
+        let deb = super::pick_linux_asset(&json, "1.9.42", super::LinuxPkgKind::Deb).unwrap();
+        assert_eq!(deb.file_name, "WinDM_1.9.42_amd64.deb");
+        assert_eq!(deb.sums_url.as_deref(), Some("https://example.com/SHA256SUMS.txt"));
+        let appimg = super::pick_linux_asset(&json, "1.9.42", super::LinuxPkgKind::AppImage).unwrap();
+        assert_eq!(appimg.file_name, "WinDM_1.9.42_amd64.AppImage");
+        let rpm = super::pick_linux_asset(&json, "1.9.42", super::LinuxPkgKind::Rpm).unwrap();
+        assert_eq!(rpm.file_name, "WinDM-1.9.42-1.x86_64.rpm");
     }
 }
