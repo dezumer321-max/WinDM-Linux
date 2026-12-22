@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "WinDM Integration",
   "description": "Download files and videos with WinDM: takes over browser downloads and adds a Download video button to videos.",
-  "version": "1.9.44",
+  "version": "1.9.45",
   "browser_specific_settings": {
     "gecko": {
       "id": "windm@app.windm.desktop",
