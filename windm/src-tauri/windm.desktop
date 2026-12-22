@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories=Network;FileTransfer;Utility;
+Comment=Download files, videos, music, and torrents
+Exec=windm %u
+Icon=windm
+Name=WinDM
+Terminal=false
+Type=Application
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;

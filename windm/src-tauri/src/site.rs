@@ -85,6 +85,8 @@ fn browser() -> Option<PathBuf> {
             "microsoft-edge",
             "microsoft-edge-stable",
             "brave-browser",
+            "vivaldi",
+            "vivaldi-stable",
         ];
         if let Some(path) = std::env::var_os("PATH") {
             for n in names {
@@ -93,7 +95,7 @@ fn browser() -> Option<PathBuf> {
                 }
             }
         }
-        [
+        let mut paths: Vec<PathBuf> = [
             "/usr/bin/google-chrome",
             "/usr/bin/google-chrome-stable",
             "/usr/bin/chromium",
@@ -101,11 +103,28 @@ fn browser() -> Option<PathBuf> {
             "/usr/bin/microsoft-edge",
             "/usr/bin/microsoft-edge-stable",
             "/usr/bin/brave-browser",
+            "/usr/bin/vivaldi",
             "/snap/bin/chromium",
+            "/snap/bin/brave",
+            "/var/lib/flatpak/exports/bin/com.google.Chrome",
+            "/var/lib/flatpak/exports/bin/org.chromium.Chromium",
+            "/var/lib/flatpak/exports/bin/com.microsoft.Edge",
+            "/var/lib/flatpak/exports/bin/com.brave.Browser",
         ]
         .iter()
         .map(PathBuf::from)
-        .find(|p| p.is_file())
+        .collect();
+        if let Some(home) = dirs::home_dir() {
+            for rel in [
+                ".local/share/flatpak/exports/bin/com.google.Chrome",
+                ".local/share/flatpak/exports/bin/org.chromium.Chromium",
+                ".local/share/flatpak/exports/bin/com.microsoft.Edge",
+                ".local/share/flatpak/exports/bin/com.brave.Browser",
+            ] {
+                paths.push(home.join(rel));
+            }
+        }
+        paths.into_iter().find(|p| p.is_file())
     }
 }
 
@@ -284,24 +303,30 @@ async fn edge(url: &str, what: Capture) -> Result<EdgeOutput, String> {
         }
     }
     let command = format!("\"{}\" {}", exe.display(), args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" "));
+    let bname = exe.file_stem().and_then(|s| s.to_str()).unwrap_or(if cfg!(windows) { "Edge" } else { "Browser" });
     let detail = match &out {
-        Err(_) => "Edge didn't finish within 90 seconds".to_string(),
-        Ok(Err(e)) => format!("Edge couldn't start: {e}"),
+        Err(_) => format!("{bname} didn't finish within 90 seconds"),
+        Ok(Err(e)) => format!("{bname} couldn't start: {e}"),
         Ok(Ok(o)) => {
             let text = format!("{}\n{}", String::from_utf8_lossy(&o.stderr), if what == Capture::Dom { String::new() } else { String::from_utf8_lossy(&o.stdout).to_string() });
             let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
             let tail = lines[lines.len().saturating_sub(4)..].join(" | ");
             let code = o.status.code().map(|c| c.to_string()).unwrap_or_else(|| "none".into());
-            format!("Edge ended with exit code {code} after {took:.1} s and made no file. Edge said: {}", if tail.is_empty() { "nothing" } else { &tail })
+            let sandbox_hint = if !cfg!(windows) && (text.contains("No usable sandbox") || text.contains("user namespaces") || text.contains("SUID sandbox")) {
+                " (Try setting WINDM_NO_SANDBOX=1 if your distro blocks Chromium user namespaces.)"
+            } else {
+                ""
+            };
+            format!("{bname} ended with exit code {code} after {took:.1} s and made no file. Output: {}{sandbox_hint}", if tail.is_empty() { "nothing" } else { &tail })
         }
     };
-    tracing::warn!("edge failed: {detail}. Command: {command}");
+    tracing::warn!("headless browser failed: {detail}. Command: {command}");
     let doing = match what {
         Capture::Png => "save the page as PNG",
         Capture::Dom => "read the page",
     };
-    // Plain first line for the screen; Edge's detail and the command under it, for the Error log (#162).
-    Err(format!("Couldn't {doing}: Edge couldn't save the page. Details are in the Error log.\n{detail}. Command: {command}"))
+    // Plain first line for the screen; browser detail and the command under it, for the Error log (#162).
+    Err(format!("Couldn't {doing}: {bname} couldn't save the page. Details are in the Error log.\n{detail}. Command: {command}"))
 }
 
 /// A picture of the page for the Site grabber's preview (a PNG as a data: URL; nothing is saved).
@@ -558,7 +583,7 @@ pub async fn copy_files(paths: &[String]) -> Result<(), String> {
                 }
             }
         }
-        Err("Install wl-clipboard (Wayland) or xclip (X11) to copy files to the clipboard".into())
+        Err("Install wl-clipboard (Wayland) or xclip (X11) via Settings › Video tools › System setup to copy files to the clipboard".into())
     }
 }
 

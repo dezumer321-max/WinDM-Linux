@@ -12,7 +12,89 @@ pub fn data_url(path: &str) -> Option<String> {
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn png_for(path: &str) -> Option<Vec<u8>> {
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::sync::{Mutex, OnceLock};
+
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext.is_empty() {
+        return None;
+    }
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Vec<u8>>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&ext) {
+            return hit.clone();
+        }
+    }
+    let found = lookup_linux_mime_icon(&ext);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(ext, found.clone());
+    }
+    found
+}
+
+#[cfg(target_os = "linux")]
+fn lookup_linux_mime_icon(ext: &str) -> Option<Vec<u8>> {
+    use std::path::PathBuf;
+    // Fast lookup in /usr/share/mime/globs2 (format: "weight:mime/type:*.ext")
+    let mime = std::fs::read_to_string("/usr/share/mime/globs2")
+        .ok()
+        .and_then(|text| {
+            let needle = format!(":*.{ext}");
+            text.lines()
+                .find(|l| l.ends_with(&needle))
+                .and_then(|l| l.split(':').nth(1).map(str::to_string))
+        })?;
+    let slug = mime.replace('/', "-");
+    let major = mime.split('/').next().unwrap_or("application");
+    let candidates = [slug.clone(), format!("gnome-mime-{slug}"), format!("{major}-x-generic"), "text-x-generic".to_string()];
+
+    // Check active GTK/Cinnamon icon theme first, then common fallback themes.
+    let mut themes: Vec<String> = Vec::new();
+    for (schema, key) in [("org.cinnamon.desktop.interface", "icon-theme"), ("org.gnome.desktop.interface", "icon-theme")] {
+        if let Ok(out) = std::process::Command::new("gsettings").args(["get", schema, key]).output() {
+            if out.status.success() {
+                let name = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
+                if !name.is_empty() && !themes.contains(&name) {
+                    themes.push(name);
+                }
+            }
+        }
+    }
+    for t in ["Mint-Y", "Papirus", "Adwaita", "Yaru", "breeze", "hicolor"] {
+        if !themes.iter().any(|x| x == t) {
+            themes.push(t.to_string());
+        }
+    }
+    let bases: Vec<PathBuf> = [
+        dirs::home_dir().map(|h| h.join(".local/share/icons")),
+        Some(PathBuf::from("/usr/share/icons")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let sizes = ["32x32/mimetypes", "48x48/mimetypes", "32x32/mimes", "48x48/mimes", "mimetypes/32", "mimetypes/48"];
+    for theme in &themes {
+        for base in &bases {
+            for size in &sizes {
+                for name in &candidates {
+                    let p = base.join(theme).join(size).join(format!("{name}.png"));
+                    if p.is_file() {
+                        if let Ok(bytes) = std::fs::read(&p) {
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn png_for(_path: &str) -> Option<Vec<u8>> {
     None
 }

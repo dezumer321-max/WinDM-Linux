@@ -31,12 +31,66 @@ pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+const MAGIC: &[u8; 4] = b"WDM1";
+
+#[cfg(target_os = "linux")]
+fn keyring_key(create: bool) -> Option<[u8; 32]> {
+    if let Some((_u, bytes)) = crate::credentials::secret_service::load("cookie-key") {
+        if bytes.len() == 32 {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&bytes);
+            return Some(key);
+        }
+    }
+    if !create {
+        return None;
+    }
+    let mut key = [0u8; 32];
+    key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+    crate::credentials::secret_service::store("cookie-key", "WinDM cookie key", "", &key).ok()?;
+    Some(key)
+}
+
+#[cfg(target_os = "linux")]
+pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    // Encrypt with AES-256-GCM using a key stored in Secret Service; fall back to
+    // plaintext (still protected by 0o600 owner-only permissions) if no keyring exists.
+    let Some(key) = keyring_key(true) else {
+        return Some(data.to_vec());
+    };
+    let cipher = Aes256Gcm::new_from_slice(&key).ok()?;
+    let nonce_uuid = uuid::Uuid::new_v4();
+    let raw_nonce = &nonce_uuid.as_bytes()[..12];
+    let nonce = Nonce::try_from(raw_nonce).ok()?;
+    let ct = cipher.encrypt(&nonce, data).ok()?;
+    let mut out = Vec::with_capacity(4 + 12 + ct.len());
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(raw_nonce);
+    out.extend_from_slice(&ct);
+    Some(out)
+}
+
+#[cfg(target_os = "linux")]
+pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+    use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
+    if data.len() > 16 && &data[..4] == MAGIC {
+        let key = keyring_key(false)?;
+        let cipher = Aes256Gcm::new_from_slice(&key).ok()?;
+        let nonce = Nonce::try_from(&data[4..16]).ok()?;
+        return cipher.decrypt(&nonce, &data[16..]).ok();
+    }
+    Some(data.to_vec())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
     Some(data.to_vec())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
     Some(data.to_vec())
 }

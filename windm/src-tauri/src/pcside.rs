@@ -94,7 +94,31 @@ fn hold(on: bool) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn hold(on: bool) {
+    use std::sync::Mutex;
+    static INHIBIT: Mutex<Option<std::process::Child>> = Mutex::new(None);
+    let Ok(mut guard) = INHIBIT.lock() else { return };
+    if on {
+        if guard.is_some() {
+            return;
+        }
+        if let Ok(child) = std::process::Command::new("systemd-inhibit")
+            .args(["--what=sleep:idle", "--who=WinDM", "--why=Downloading files", "--mode=block", "sleep", "infinity"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            *guard = Some(child);
+        }
+    } else if let Some(mut child) = guard.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn hold(_on: bool) {}
 
 #[cfg(test)]

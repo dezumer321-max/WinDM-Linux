@@ -10,7 +10,7 @@ import { Slider } from "@fluentui/react-components";
 import { getVersion } from "@tauri-apps/api/app";
 import { Spinner } from "./ui/Spinner";
 import { Switch } from "./ui/Toggles";
-import { api, AppState, Settings, updateText, type AppUpdateState, type ToolCheck } from "./api";
+import { api, AppState, BrowserHostStatus, Settings, updateText, type AppUpdateState, type ToolCheck } from "./api";
 import { listen } from "@tauri-apps/api/event";
 import { pickFolder } from "./pages";
 import { ColorField, Field, NumberField, Option, Select, TimeField } from "./ui/Field";
@@ -193,7 +193,7 @@ function R({ id, desc, title, children, onClick, icon, dim, rows = ROWS }: { id:
 // Owner (v1.9.9 test): these five names in this order; the stored values stay system / dark / light / glass / custom.
 const themes: Record<Settings["theme"], string> = { system: "System Preference", dark: "Dark", light: "Light", glass: "Frosted", custom: "Custom" };
 const existsLabels: Record<Settings["onFileExists"], string> = { ask: "Ask me", rename: "Rename the new file", overwrite: "Replace the old file", skip: "Skip the download" };
-const proxyLabels: Record<Settings["proxyMode"], string> = { system: "Use Windows setting", none: "No proxy", custom: "My own proxy" };
+const proxyLabels: Record<Settings["proxyMode"], string> = { system: "Use system setting", none: "No proxy", custom: "My own proxy" };
 /** aria2's secret code: made here so the page shows it at once (32 random hex characters). */
 const newCode = () => crypto.randomUUID().replace(/-/g, "");
 const uaLabels = { windm: "WinDM", edge: "Microsoft Edge", chrome: "Google Chrome", firefox: "Firefox", custom: "My own" };
@@ -221,11 +221,11 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
         removeFinished: { ...ROWS.removeFinished, desc: "The file stays on your computer" },
         keepAwake: { ...ROWS.keepAwake, title: "Keep the computer awake", desc: "Your computer won't sleep while downloading" },
         magnet: { ...ROWS.magnet, desc: "Set WinDM as the default magnet link handler" },
-        addon: { ...ROWS.addon, desc: "For Chrome, Chromium and Edge: Load unpacked → this folder", words: "extension edge chrome chromium" },
-        takeover: { ...ROWS.takeover, desc: "Files you download in Chrome, Chromium or Edge open here" },
-        proxyPassword: { ...ROWS.proxyPassword, desc: "Not yet stored on Linux (desktop keyring support planned)" },
-        rpc: { ...ROWS.rpc, desc: "For apps and add-ons made for aria2. Only apps on this computer can" },
+        proxyPassword: { ...ROWS.proxyPassword, desc: "Kept in your desktop keyring (Secret Service), not in WinDM's files" },
         about: { ...ROWS.about, desc: "A download manager for Linux" },
+        addon: { ...ROWS.addon, desc: "For Chrome, Chromium, Edge and Brave: Connect browsers, then Load unpacked → this folder", words: "extension edge chrome chromium brave" },
+        takeover: { ...ROWS.takeover, desc: "Files you download in Chrome, Chromium, Edge or Brave open here" },
+        rpc: { ...ROWS.rpc, desc: "For apps and add-ons made for aria2. Only apps on this computer can" },
       }
     : ROWS;
   const activeProxyLabels: Record<Settings["proxyMode"], string> = isLinux
@@ -297,9 +297,13 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
   const [titleShown, setTitleShown] = useState(() => ({ sound: titleButtonShown("sound"), theme: titleButtonShown("theme") }));
   const content = useRef<HTMLDivElement>(null);
   const [addon, setAddon] = useState<[string, number] | null>(null);
+  const [hostStatus, setHostStatus] = useState<BrowserHostStatus | null>(null);
   useEffect(() => {
-    if (page === "browser") api.addonStatus().then(setAddon, () => setAddon(null));
-  }, [page]);
+    if (page === "browser") {
+      api.addonStatus().then(setAddon, () => setAddon(null));
+      if (isLinux) api.browserHostStatus().then(setHostStatus, () => setHostStatus(null));
+    }
+  }, [page, isLinux]);
   const [backupNote, setBackupNote] = useState("");
   // Narrow window: the ☰ list covers the page, so the search box sits above the page there (results stay visible).
   const narrow = useNarrower(640);
@@ -643,8 +647,35 @@ export function SettingsPopup({ state, save, refresh, onClose, initialPage, onOp
         <PageTitle>Browser</PageTitle>
         <Group>
           {/* "Connected in Edge" once the add-on asked for its settings in the last 10 minutes (it asks when pages load). */}
-          <Rl id="addon" desc={toolNote || (addon && addon[1] < 600 ? `Connected in ${addon[0]}` : undefined)}>
-            <Button onClick={() => api.openExtensionFolder().catch((e) => setToolNote(String(e)))}>Open folder</Button>
+          <Rl
+            id="addon"
+            desc={
+              toolNote ||
+              (addon && addon[1] < 600
+                ? `Connected in ${addon[0]}`
+                : isLinux && hostStatus?.registeredBrowsers.length
+                  ? `Helper registered for: ${hostStatus.registeredBrowsers.join(", ")}`
+                  : undefined)
+            }
+          >
+            <div style={{ display: "flex", gap: 8 }}>
+              {isLinux && (
+                <Button
+                  onClick={() =>
+                    api
+                      .registerBrowserHost()
+                      .then((st) => {
+                        setHostStatus(st);
+                        setToolNote(`Helper registered for: ${st.registeredBrowsers.join(", ")}`);
+                      })
+                      .catch((e) => setToolNote(String(e)))
+                  }
+                >
+                  Connect browsers
+                </Button>
+              )}
+              <Button onClick={() => api.openExtensionFolder().catch((e) => setToolNote(String(e)))}>Open folder</Button>
+            </div>
           </Rl>
           <Rl id="takeover">{sw(st.browserTakeover ?? true, (v) => ({ browserTakeover: v }))}</Rl>
           <Rl id="askFirst">{sw(st.confirmBrowserDownloads, (v) => ({ confirmBrowserDownloads: v }))}</Rl>

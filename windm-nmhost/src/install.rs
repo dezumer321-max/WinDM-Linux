@@ -14,6 +14,7 @@ pub enum Browser {
     Chrome,
     Chromium,
     Edge,
+    Brave,
     Firefox,
 }
 
@@ -23,6 +24,7 @@ impl Browser {
             "chrome" => Some(Browser::Chrome),
             "chromium" => Some(Browser::Chromium),
             "edge" => Some(Browser::Edge),
+            "brave" => Some(Browser::Brave),
             "firefox" => Some(Browser::Firefox),
             _ => None,
         }
@@ -34,6 +36,7 @@ impl Browser {
             Browser::Chrome => r"Software\Google\Chrome\NativeMessagingHosts",
             Browser::Chromium => r"Software\Chromium\NativeMessagingHosts",
             Browser::Edge => r"Software\Microsoft\Edge\NativeMessagingHosts",
+            Browser::Brave => r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts",
             Browser::Firefox => r"Software\Mozilla\NativeMessagingHosts",
         }
     }
@@ -71,7 +74,7 @@ fn manifest_json(browser: Browser, name: &str, host_binary: &Path, extension_id:
             };
             serde_json::to_vec_pretty(&manifest).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
         }
-        Browser::Chrome | Browser::Chromium | Browser::Edge => {
+        Browser::Chrome | Browser::Chromium | Browser::Edge | Browser::Brave => {
             let manifest = ChromeManifest {
                 name: name.to_string(),
                 description: "WinDM native messaging host".to_string(),
@@ -94,6 +97,7 @@ fn user_manifest_dir(browser: Browser) -> io::Result<PathBuf> {
             Browser::Chrome => home.join("Library/Application Support/Google/Chrome/NativeMessagingHosts"),
             Browser::Chromium => home.join("Library/Application Support/Chromium/NativeMessagingHosts"),
             Browser::Edge => home.join("Library/Application Support/Microsoft Edge/NativeMessagingHosts"),
+            Browser::Brave => home.join("Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts"),
             Browser::Firefox => home.join("Library/Application Support/Mozilla/NativeMessagingHosts"),
         }
     } else {
@@ -103,6 +107,7 @@ fn user_manifest_dir(browser: Browser) -> io::Result<PathBuf> {
             Browser::Chrome => home.join(".config/google-chrome/NativeMessagingHosts"),
             Browser::Chromium => home.join(".config/chromium/NativeMessagingHosts"),
             Browser::Edge => home.join(".config/microsoft-edge/NativeMessagingHosts"),
+            Browser::Brave => home.join(".config/BraveSoftware/Brave-Browser/NativeMessagingHosts"),
             Browser::Firefox => home.join(".mozilla/native-messaging-hosts"),
         }
     };
@@ -154,8 +159,19 @@ mod tests {
         assert_eq!(Browser::parse("Chrome"), Some(Browser::Chrome));
         assert_eq!(Browser::parse("CHROMIUM"), Some(Browser::Chromium));
         assert_eq!(Browser::parse("Edge"), Some(Browser::Edge));
+        assert_eq!(Browser::parse("BRAVE"), Some(Browser::Brave));
         assert_eq!(Browser::parse("Firefox"), Some(Browser::Firefox));
         assert_eq!(Browser::parse("nonsense"), None);
+    }
+
+    #[test]
+    fn brave_manifest_uses_chrome_shape() {
+        let bytes = manifest_json(Browser::Brave, HOST_NAME, Path::new("/usr/local/bin/windm-nmhost"), "abcexampleid").unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["name"], HOST_NAME);
+        assert_eq!(v["allowed_origins"][0], "chrome-extension://abcexampleid/");
+        #[cfg(target_os = "linux")]
+        assert!(user_manifest_dir(Browser::Brave).unwrap().ends_with(".config/BraveSoftware/Brave-Browser/NativeMessagingHosts"));
     }
 
     #[test]

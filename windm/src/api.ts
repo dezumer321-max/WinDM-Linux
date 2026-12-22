@@ -477,6 +477,8 @@ export const api = {
   missingFiles: () => invoke<string[]>("missing_files"),
   fileIcon: (path: string) => invoke<string | null>("file_icon", { path }),
   openExtensionFolder: () => invoke<string>("open_extension_folder"),
+  browserHostStatus: () => invoke<BrowserHostStatus>("browser_host_status"),
+  registerBrowserHost: () => invoke<BrowserHostStatus>("register_browser_host"),
   /** Settings › Browser: [browser, seconds since the add-on last asked for its settings], or null. */
   addonStatus: () => invoke<[string, number] | null>("addon_status"),
   openLogFolder: () => invoke("open_log_folder"),
@@ -880,6 +882,14 @@ export interface FolderGrab {
   count: number;
   size: number;
   at: number;
+}
+
+export interface BrowserHostStatus {
+  hostFound: boolean;
+  hostPath: string | null;
+  extensionId: string;
+  detectedBrowsers: string[];
+  registeredBrowsers: string[];
 }
 
 export interface SetupItem {

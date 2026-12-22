@@ -25,6 +25,7 @@
     "linux": {
       "deb": {
         "section": "net",
+        "desktopTemplate": "./windm.desktop",
         "depends": [
           "tar",
           "xz-utils"
@@ -36,6 +37,7 @@
         ]
       },
       "rpm": {
+        "desktopTemplate": "./windm.desktop",
         "depends": [
           "tar",
           "xz"
@@ -58,6 +60,7 @@
     "resources": {
       "../../target/release/windm-nmhost": "windm-nmhost",
       "../../extension-chrome/manifest.json": "browser-extension/manifest.json",
+      "../../extension-chrome/extension_id.txt": "browser-extension/extension_id.txt",
       "../../extension-chrome/background.js": "browser-extension/background.js",
       "../../extension-chrome/content.js": "browser-extension/content.js",
       "../../extension-chrome/ig-page.js": "browser-extension/ig-page.js",

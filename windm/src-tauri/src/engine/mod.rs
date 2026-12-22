@@ -770,6 +770,31 @@ pub fn open_path(path: &Path, reveal: bool) {
     }
     #[cfg(not(windows))]
     {
+        if reveal && path.exists() {
+            if let Ok(uri) = url::Url::from_file_path(path) {
+                let items = format!("['{}']", uri.as_str().replace('\'', "%27"));
+                let ok = std::process::Command::new("gdbus")
+                    .args([
+                        "call",
+                        "--session",
+                        "--dest",
+                        "org.freedesktop.FileManager1",
+                        "--object-path",
+                        "/org/freedesktop/FileManager1",
+                        "--method",
+                        "org.freedesktop.FileManager1.ShowItems",
+                        &items,
+                        "",
+                    ])
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if ok {
+                    return;
+                }
+            }
+        }
         let target = if path.is_dir() || (!reveal && path.exists()) { path } else { path.parent().unwrap_or(path) };
         let _ = std::process::Command::new("xdg-open").arg(target).spawn();
     }

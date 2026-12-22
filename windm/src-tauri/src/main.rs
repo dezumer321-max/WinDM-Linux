@@ -5,6 +5,7 @@ mod keepactive;
 mod accent;
 mod appupdate;
 mod aria2;
+mod browserhost;
 mod cdp;
 mod commands;
 mod credentials;
@@ -403,22 +404,34 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
 /// (for "Load unpacked" in Edge or Chrome) and returns its path.
 #[tauri::command]
 fn open_extension_folder(app: tauri::AppHandle) -> Result<String, String> {
-    use tauri::Manager;
-    let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("browser-extension");
-    if !dir.is_dir() {
-        return Err("The extension folder wasn't found next to WinDM.".into());
-    }
+    let dir = browserhost::extension_dir(&app)
+        .ok_or_else(|| "The extension folder wasn't found next to WinDM.".to_string())?;
     let _ = std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" }).arg(&dir).spawn();
     Ok(dir.display().to_string())
 }
 
 // ------------------------------------------------------------ queues (scheduler)
 
-/// Windows Settings > Apps > Default apps > WinDM (magnet links, .torrent files).
+/// Opens the OS Default Apps settings (magnet links, .torrent files).
 #[tauri::command]
 fn open_default_apps() {
-    if cfg!(windows) {
+    #[cfg(windows)]
+    {
         let _ = std::process::Command::new("explorer.exe").arg("ms-settings:defaultapps?registeredAppUser=WinDM").spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let candidates: &[(&str, &[&str])] = &[
+            ("cinnamon-settings", &["default"]),
+            ("gnome-control-center", &["default-apps"]),
+            ("systemsettings", &["kcm_componentchooser"]),
+            ("xfce4-mime-settings", &[]),
+        ];
+        for (bin, args) in candidates {
+            if std::process::Command::new(bin).args(*args).spawn().is_ok() {
+                return;
+            }
+        }
     }
 }
 
@@ -452,6 +465,15 @@ fn main() {
             // Activity (owner, #144): WinDM and Windows versions and the tools, once at start.
             tauri::async_runtime::spawn(errors::note_start(app.handle().clone()));
             appupdate::start(app.handle().clone());
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    if browserhost::find_host_binary(Some(&handle)).is_some() {
+                        let _ = browserhost::register_detected(Some(&handle));
+                    }
+                });
+            }
             control::spawn(engine.clone());
             // Started by a magnet link / .torrent file: open it once the window is ready.
             if let Some(t) = torrent_arg(&std::env::args().collect::<Vec<_>>()) {
@@ -599,6 +621,7 @@ fn main() {
             commands::tasks::reset_settings,
             commands::tasks::task_segments, commands::tasks::set_task_options,
             open_extension_folder,
+            browserhost::browser_host_status, browserhost::register_browser_host,
             commands::tasks::put_queue, commands::tasks::delete_queue, commands::tasks::start_queue, commands::tasks::stop_queue, commands::tasks::set_task_queue, commands::tasks::move_task, commands::tasks::cancel_queue_action,
             commands::tasks::file_icon,
             commands::tasks::get_state, commands::media::analyze_url, commands::media::resolve_link, commands::media::link_type, commands::site::page_shot, commands::site::grab_svgs, commands::site::saved_sites, commands::site::site_files, commands::site::hide_site, commands::tasks::add_task, commands::tasks::file_exists, commands::tasks::answer_exists, commands::tasks::video_target, commands::tasks::pause_task, commands::tasks::resume_task, commands::tasks::remove_task, commands::tasks::pause_all, commands::tasks::resume_all, commands::tasks::set_settings, commands::tasks::open_task, commands::tasks::play_task, commands::tasks::sign_in, commands::tasks::proxy_login, commands::tasks::set_proxy_login, commands::tasks::rpc_state, commands::media::analyze_video, commands::media::add_media, commands::media::install_tools, commands::media::check_tools, commands::torrents::torrent_inspect, commands::torrents::add_torrent, commands::torrents::torrent_files, commands::torrents::torrent_set_files, commands::torrents::torrent_details

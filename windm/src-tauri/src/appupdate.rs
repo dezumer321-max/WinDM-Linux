@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(not(target_os = "linux"))]
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::engine::Shared;
@@ -31,8 +32,10 @@ pub enum UpdateState {
     Latest,
     /// A newer version is out (Update automatically is off, or its download failed).
     Available { version: String },
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     Downloading { version: String, percent: u8 },
     /// Downloaded and signature-checked; installs on Restart now or when WinDM quits.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     Ready { version: String },
     /// Restart now was pressed while downloads were running: installs when they finish.
     Waiting { version: String },
@@ -42,6 +45,7 @@ pub enum UpdateState {
 #[derive(Default)]
 pub struct AppUpdate {
     state: Mutex<UpdateState>,
+    #[cfg(not(target_os = "linux"))]
     found: Mutex<Option<Update>>,
     ready: Mutex<Option<PathBuf>>,
     launched: AtomicBool,
@@ -64,6 +68,37 @@ fn update_dir() -> PathBuf {
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("WinDM").join("update")
 }
 
+/// Compares dotted numeric version strings (`"1.9.42"` > `"1.9.41"`).
+#[cfg(any(target_os = "linux", test))]
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    let parse = |s: &str| -> Vec<u64> {
+        s.trim()
+            .trim_start_matches('v')
+            .split(['-', '+'])
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .filter_map(|p| p.parse::<u64>().ok())
+            .collect()
+    };
+    let a = parse(latest);
+    let b = parse(current);
+    let n = a.len().max(b.len());
+    for i in 0..n {
+        let ai = *a.get(i).unwrap_or(&0);
+        let bi = *b.get(i).unwrap_or(&0);
+        if ai != bi {
+            return ai > bi;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+const LINUX_RELEASES_API: &str = "https://api.github.com/repos/dezumer321-max/WinDM-Linux/releases/latest";
+#[cfg(target_os = "linux")]
+const LINUX_RELEASES_PAGE: &str = "https://github.com/dezumer321-max/WinDM-Linux/releases/latest";
+
 /// Checks for a newer version. `user` = the Check for updates button (shows "You have the latest version").
 pub async fn check(app: AppHandle, user: bool) {
     let u = app.state::<AppUpdate>();
@@ -76,6 +111,59 @@ pub async fn check(app: AppHandle, user: bool) {
         return;
     }
     set(&app, UpdateState::Checking);
+    #[cfg(target_os = "linux")]
+    {
+        let client = reqwest::Client::builder()
+            .user_agent(format!("WinDM-Linux/{}", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(20))
+            .build();
+        let res = match client {
+            Ok(c) => c.get(LINUX_RELEASES_API).send().await,
+            Err(e) => {
+                set(&app, if user { UpdateState::Failed { message: format!("Couldn't check for updates: {e}") } } else { UpdateState::Idle });
+                u.busy.store(false, Ordering::SeqCst);
+                return;
+            }
+        };
+        match res {
+            Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+                // No GitHub release published yet — don't spam the error log on startup.
+                set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
+            }
+            Ok(resp) if resp.status().is_success() => {
+                let tag = resp
+                    .text()
+                    .await
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                    .and_then(|v| v["tag_name"].as_str().map(str::to_string));
+                if let Some(tag) = tag {
+                    let clean = tag.trim_start_matches('v').to_string();
+                    if is_newer_version(&clean, env!("CARGO_PKG_VERSION")) {
+                        set(&app, UpdateState::Available { version: clean });
+                    } else {
+                        set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
+                    }
+                } else {
+                    set(&app, if user { UpdateState::Latest } else { UpdateState::Idle });
+                }
+            }
+            Ok(resp) => {
+                if user {
+                    set(&app, UpdateState::Failed { message: format!("Couldn't check releases (HTTP {}).", resp.status()) });
+                } else {
+                    set(&app, UpdateState::Idle);
+                }
+            }
+            Err(e) => {
+                tracing::debug!("Linux release check failed: {e}");
+                set(&app, if user { UpdateState::Failed { message: "Couldn't reach GitHub Releases. Try again later.".into() } } else { UpdateState::Idle });
+            }
+        }
+        u.busy.store(false, Ordering::SeqCst);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
     let found = match app.updater_builder().timeout(Duration::from_secs(30)).build() {
         Ok(up) => up.check().await,
         Err(e) => Err(e),
@@ -100,10 +188,20 @@ pub async fn check(app: AppHandle, user: bool) {
         }
     }
     u.busy.store(false, Ordering::SeqCst);
+    }
 }
 
-/// Downloads the version `check` found and checks its signature.
+/// Downloads the version `check` found and checks its signature (Windows),
+/// or opens the GitHub Releases page (Linux).
 pub async fn download(app: AppHandle) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(LINUX_RELEASES_PAGE).spawn();
+        let _ = app;
+        return;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
     let u = app.state::<AppUpdate>();
     let Some(update) = u.found.lock().unwrap().clone() else { return };
     if u.busy.swap(true, Ordering::SeqCst) {
@@ -147,6 +245,7 @@ pub async fn download(app: AppHandle) {
             crate::errors::report(&app, "Updates", "WinDM", &format!("Couldn't download WinDM {version}: {e}"), false);
             set(&app, UpdateState::Available { version });
         }
+    }
     }
 }
 
@@ -251,4 +350,17 @@ pub async fn app_update_download(app: AppHandle) {
 #[tauri::command]
 pub fn app_update_install(app: AppHandle) {
     install_now(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer_version;
+
+    #[test]
+    fn compares_release_versions() {
+        assert!(is_newer_version("1.9.42", "1.9.41"));
+        assert!(is_newer_version("v2.0.0", "1.9.41"));
+        assert!(!is_newer_version("1.9.41", "1.9.41"));
+        assert!(!is_newer_version("v1.9.40", "1.9.41"));
+    }
 }

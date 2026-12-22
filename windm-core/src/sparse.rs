@@ -26,8 +26,48 @@ pub fn make_sparse(file: &std::fs::File, free: &[(u64, u64)]) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn make_sparse(file: &std::fs::File, free: &[(u64, u64)]) {
+    use std::os::unix::io::AsRawFd;
+    let fd = file.as_raw_fd();
+    // On Linux (ext4/btrfs/xfs), set_len already creates sparse holes for unwritten regions;
+    // punch holes for any previously reserved-but-unwritten ranges.
+    let mode = libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE;
+    for &(start, end) in free.iter().filter(|(a, b)| b > a) {
+        let offset = start as libc::off_t;
+        let len = (end - start) as libc::off_t;
+        // SAFETY: `fd` is a valid open file descriptor for the duration of this call.
+        unsafe {
+            let _ = libc::fallocate(fd, mode, offset, len);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn make_sparse(_file: &std::fs::File, _free: &[(u64, u64)]) {}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn punched_ranges_release_disk_blocks() {
+        let p = std::env::temp_dir().join(format!("windm-sparse-linux-{}", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_len(16 << 20).unwrap();
+        std::io::Write::write_all(&mut &f, &[7u8; 4096]).unwrap();
+        f.sync_all().unwrap();
+        make_sparse(&f, &[(1 << 20, 16 << 20)]);
+        drop(f);
+        let meta = std::fs::metadata(&p).unwrap();
+        assert_eq!(meta.len(), 16 << 20);
+        // 512-byte blocks on disk should stay well below the logical 16 MiB size.
+        assert!(meta.blocks() * 512 < (2 << 20), "used {} bytes", meta.blocks() * 512);
+        let _ = std::fs::remove_file(&p);
+    }
+}
 
 #[cfg(all(test, windows))]
 mod tests {

@@ -28,12 +28,12 @@ impl Page {
         self.next += 1;
         let id = self.next;
         let msg = json!({ "id": id, "method": method, "params": params }).to_string();
-        self.ws.send(Message::text(msg)).await.map_err(|e| format!("Edge stopped answering: {e}"))?;
+        self.ws.send(Message::text(msg)).await.map_err(|e| format!("Browser stopped answering: {e}"))?;
         loop {
             let reply = self.read().await?;
             if reply["id"].as_u64() == Some(id) {
                 if let Some(err) = reply.get("error") {
-                    return Err(format!("Edge couldn't do {method}: {}", err["message"].as_str().unwrap_or("unknown error")));
+                    return Err(format!("Browser couldn't do {method}: {}", err["message"].as_str().unwrap_or("unknown error")));
                 }
                 return Ok(reply["result"].clone());
             }
@@ -45,8 +45,8 @@ impl Page {
             match self.ws.next().await {
                 Some(Ok(Message::Text(t))) => return serde_json::from_str(t.as_str()).map_err(|e| e.to_string()),
                 Some(Ok(_)) => continue,
-                Some(Err(e)) => return Err(format!("Edge stopped answering: {e}")),
-                None => return Err("Edge closed the connection".into()),
+                Some(Err(e)) => return Err(format!("Browser stopped answering: {e}")),
+                None => return Err("Browser closed the connection".into()),
             }
         }
     }
@@ -67,15 +67,16 @@ impl Page {
 /// Open `url` in a headless Edge (`exe`, its own profile in `profile`) at desktop width, loaded and scrolled once
 /// so pictures that load on scroll are there, then run `f` on it.
 async fn with_page<T>(exe: &Path, profile: &Path, url: &str, extra: &[String], f: impl AsyncFnOnce(&mut Page) -> Result<T, String>) -> Result<T, String> {
+    let bname = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("Browser").to_string();
     let mut cmd = crate::tools::command(exe);
-    cmd.args(["--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--remote-debugging-port=0"])
+    cmd.args(["--headless", "--disable-gpu", "--disable-dev-shm-usage", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--remote-debugging-port=0"])
         .arg(format!("--user-data-dir={}", profile.display()))
         .args(extra)
         .arg("about:blank")
         .kill_on_drop(true);
-    let mut child = cmd.spawn().map_err(|e| format!("Edge couldn't start: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("{bname} couldn't start: {e}"))?;
     let result = async {
-        // Edge writes its port into DevToolsActivePort in the profile folder once it listens.
+        // Browser writes its port into DevToolsActivePort in the profile folder once it listens.
         let port_file = profile.join("DevToolsActivePort");
         let mut port = None;
         for _ in 0..120 {
@@ -85,7 +86,7 @@ async fn with_page<T>(exe: &Path, profile: &Path, url: &str, extra: &[String], f
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let port = port.ok_or("Edge didn't open its DevTools port within 30 seconds")?;
+        let port = port.ok_or_else(|| format!("{bname} didn't open its DevTools port within 30 seconds"))?;
         let list: Vec<Value> = reqwest::Client::builder()
             .no_proxy()
             .build()
@@ -93,15 +94,15 @@ async fn with_page<T>(exe: &Path, profile: &Path, url: &str, extra: &[String], f
             .get(format!("http://127.0.0.1:{port}/json/list"))
             .send()
             .await
-            .map_err(|e| format!("Couldn't reach Edge: {e}"))?
+            .map_err(|e| format!("Couldn't reach {bname}: {e}"))?
             .text()
             .await
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
-            .ok_or("Couldn't read Edge's page list")?;
-        let ws_url = list.iter().find(|t| t["type"] == "page").and_then(|t| t["webSocketDebuggerUrl"].as_str()).ok_or("Edge has no page open")?.to_string();
+            .ok_or_else(|| format!("Couldn't read {bname}'s page list"))?;
+        let ws_url = list.iter().find(|t| t["type"] == "page").and_then(|t| t["webSocketDebuggerUrl"].as_str()).ok_or_else(|| format!("{bname} has no page open"))?.to_string();
         let config = WebSocketConfig::default().max_message_size(None).max_frame_size(None);
-        let (ws, _) = tokio_tungstenite::connect_async_with_config(ws_url, Some(config), false).await.map_err(|e| format!("Couldn't connect to Edge: {e}"))?;
+        let (ws, _) = tokio_tungstenite::connect_async_with_config(ws_url, Some(config), false).await.map_err(|e| format!("Couldn't connect to {bname}: {e}"))?;
         let mut page = Page { ws, next: 0 };
         page.call("Page.enable", json!({})).await?;
         page.call("Emulation.setDeviceMetricsOverride", json!({ "width": DESKTOP_WIDTH, "height": 900, "deviceScaleFactor": 1, "mobile": false })).await?;
@@ -152,7 +153,7 @@ pub async fn page_pdf(exe: &Path, profile: &Path, url: &str, extra: &[String]) -
                 }),
             )
             .await?;
-        let data = r["data"].as_str().ok_or("Edge made no PDF")?;
+        let data = r["data"].as_str().ok_or("Browser made no PDF")?;
         base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())
     })
     .await
@@ -163,7 +164,7 @@ pub async fn page_pdf(exe: &Path, profile: &Path, url: &str, extra: &[String]) -
 pub async fn page_mhtml(exe: &Path, profile: &Path, url: &str, extra: &[String]) -> Result<String, String> {
     with_page(exe, profile, url, extra, async |page| {
         let r = page.call("Page.captureSnapshot", json!({ "format": "mhtml" })).await?;
-        r["data"].as_str().map(str::to_string).filter(|d| !d.is_empty()).ok_or_else(|| "Edge made no MHTML".to_string())
+        r["data"].as_str().map(str::to_string).filter(|d| !d.is_empty()).ok_or_else(|| "Browser made no MHTML".to_string())
     })
     .await
 }

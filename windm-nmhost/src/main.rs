@@ -479,7 +479,7 @@ fn run_install(args: &[String]) {
     }
 
     let Some(browser) = browser else {
-        eprintln!("usage: windm-nmhost install --browser <chrome|chromium|edge|firefox> --extension-id <id> [--binary-path <path>]");
+        eprintln!("usage: windm-nmhost install --browser <chrome|chromium|edge|brave|firefox> --extension-id <id> [--binary-path <path>]");
         std::process::exit(2);
     };
     let Some(extension_id) = extension_id else {

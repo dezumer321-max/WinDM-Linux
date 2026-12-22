@@ -328,10 +328,31 @@ pub fn build_report() -> SetupReport {
     let clip_installed = if session == "wayland" { cmd_exists("wl-copy") } else { cmd_exists("xclip") };
     let clip_name = if session == "wayland" { "Wayland clipboard helper (wl-clipboard)" } else { "X11 clipboard helper (xclip)" };
 
+    let host_status = crate::browserhost::build_status(None);
+    let host_installed = !host_status.detected_browsers.is_empty()
+        && host_status.registered_browsers.len() >= host_status.detected_browsers.len();
+    let host_desc = if host_status.detected_browsers.is_empty() {
+        "No Chromium-based browser detected yet (Chrome, Chromium, Edge, Brave).".to_string()
+    } else if host_installed {
+        format!("Connected for: {}.", host_status.registered_browsers.join(", "))
+    } else {
+        format!("Registers windm-nmhost for: {} (no password needed).", host_status.detected_browsers.join(", "))
+    };
     let items = vec![
         make_managed("yt-dlp", "yt-dlp video engine", "Reads and downloads video/audio from YouTube and 1,000+ sites (no root needed).", crate::tools::Tool::YtDlp),
         make_managed("deno", "Deno JavaScript runtime", "Required by yt-dlp for YouTube downloads (no root needed).", crate::tools::Tool::Deno),
         make_managed("ffmpeg", "FFmpeg & ffprobe", "Merges high-quality video/audio streams and converts music (no root needed).", crate::tools::Tool::Ffmpeg),
+        SetupItem {
+            id: "browser-host".into(),
+            name: "Browser helper (native messaging)".into(),
+            description: host_desc,
+            level: "recommended",
+            kind: "managed",
+            installed: host_installed,
+            can_auto_install: !host_installed && host_status.host_found && !host_status.detected_browsers.is_empty(),
+            package: None,
+            command: None,
+        },
         make_sys("tar", "tar archiver", "Used to unpack WinDM's downloaded FFmpeg archive.", "required", "tar", cmd_exists("tar")),
         make_sys("xz", "XZ decompression (xz)", "Used with tar to unpack FFmpeg .tar.xz downloads.", "required", "xz", cmd_exists("xz")),
         make_sys("appindicator", "System tray library", "Enables the WinDM icon and menu in your desktop tray panel.", "recommended", "appindicator", detect_appindicator()),
@@ -395,6 +416,10 @@ pub async fn linux_setup_install(_app: AppHandle, engine: State<'_, Shared>, ids
                 "yt-dlp" => managed_tools.push((item.id.clone(), crate::tools::Tool::YtDlp)),
                 "deno" => managed_tools.push((item.id.clone(), crate::tools::Tool::Deno)),
                 "ffmpeg" => managed_tools.push((item.id.clone(), crate::tools::Tool::Ffmpeg)),
+                "browser-host" => match crate::browserhost::register_detected(Some(&_app)) {
+                    Ok(_) => installed_ids.push(item.id.clone()),
+                    Err(e) => errors.push(format!("Browser helper: {e}")),
+                },
                 _ => {}
             },
             "system" => {
